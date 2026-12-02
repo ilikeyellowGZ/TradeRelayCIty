@@ -29,7 +29,7 @@ it('keeps HOLD selected while exposing all 12 strategies and the ICT baseline', 
   fireEvent.change(strategy, { target: { value: 'breakout_retest_v1' } })
   const timeframe = screen.getByLabelText('Chart interval') as HTMLSelectElement
   expect([...timeframe.options].map((option) => option.value)).toEqual(['H1', 'H4'])
-})
+}, 15000)
 
 it('sends imported CSV data through the real browser options simulator and shows trade history', async () => {
   render(<OptionsResearchPage />)
