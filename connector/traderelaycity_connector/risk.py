@@ -71,6 +71,27 @@ class RiskDecision:
     risk_amount: Decimal | None
     reasons: tuple[str, ...]
 
+
+def evaluate_simulated_premium_risk(premium_paid: Decimal, fees: Decimal, quantity: int, account: AccountRisk, limits: RiskLimits, maximum_premium_risk: Decimal) -> RiskDecision:
+    """Apply account exposure limits to a fully paid, long options position."""
+    reasons: list[str] = []
+    values = (premium_paid, fees, account.equity, account.day_start_equity, account.peak_equity,
+              account.open_risk, account.pending_risk, maximum_premium_risk)
+    if any(not value.is_finite() for value in values) or premium_paid <= 0 or fees < 0 or quantity < 1 or maximum_premium_risk <= 0:
+        return RiskDecision(False, None, None, ("premium, fee, quantity, account, or risk limit is invalid",))
+    if account.environment != "SIMULATED": reasons.append("options research requires a simulated account")
+    if account.equity <= 0 or account.day_start_equity <= 0 or account.peak_equity <= 0: reasons.append("equity baseline is invalid")
+    if account.open_risk < 0 or account.pending_risk < 0: reasons.append("open or pending risk is invalid")
+    if account.day_start_equity > 0 and (account.day_start_equity - account.equity) / account.day_start_equity >= limits.maximum_daily_loss_fraction: reasons.append("daily loss limit reached")
+    if account.peak_equity > 0 and (account.peak_equity - account.equity) / account.peak_equity >= limits.maximum_drawdown_fraction: reasons.append("drawdown limit reached")
+    if account.open_positions >= limits.maximum_positions: reasons.append("maximum open positions reached")
+    if account.entries_today >= limits.maximum_entries_per_day: reasons.append("maximum daily entries reached")
+    amount = premium_paid * quantity + fees
+    if amount > maximum_premium_risk: reasons.append("premium paid plus fees exceeds the configured maximum")
+    if account.equity > 0 and amount > account.equity * limits.maximum_risk_per_trade_fraction: reasons.append("per-trade risk limit exceeded")
+    if account.equity > 0 and amount + account.open_risk + account.pending_risk > account.equity * limits.maximum_total_risk_fraction: reasons.append("total risk limit exceeded")
+    return RiskDecision(not reasons, Decimal(quantity) if not reasons else None, amount if not reasons else None, tuple(reasons))
+
 def _floor_step(value: Decimal, step: Decimal) -> Decimal:
     return (value / step).to_integral_value(rounding=ROUND_DOWN) * step
 

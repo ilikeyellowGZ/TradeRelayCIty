@@ -23,7 +23,7 @@ STRATEGY_VERSION = "0.1.0"
 REQUIRED_TOOLS = frozenset({
     "get_trading_account_info", "get_trading_open_positions", "get_trading_history_orders",
     "get_marketwatch_symbols", "get_chart_history", "trade_order_calc_profit",
-    "trade_order_calc_margin", "trade_check_market_order", "trade_send_market_order", "get_time_information",
+    "trade_order_calc_margin", "trade_check_market_order", "get_time_information",
 })
 
 
@@ -143,6 +143,8 @@ class McpDemoBroker:
                     await self._http.__aexit__(exc_type, exc, traceback)
 
     async def _call(self, name: str, args: dict) -> dict:
+        if name == "trade_send_market_order":
+            raise DemoBotBlocked("Broker execution is disabled")
         if name not in self.tools:
             raise DemoBotBlocked(f"MT5 {name} is unavailable")
         return _payload(await self._session.call_tool(name, args), name)
@@ -307,6 +309,8 @@ class McpDemoBroker:
 
 
 async def run_demo_cycle(cloud: CloudClient, token: str, endpoint: str, key: str, journal: Journal, arm_demo: bool) -> ExecutionOutcome:
+    # The strategy lab is simulation-only. Keep the connector's runtime boundary read-only.
+    return ExecutionOutcome("hold", "Broker execution is disabled; use the simulated CSV options backtester")
     now = datetime.now(timezone.utc)
     async with McpDemoBroker(endpoint, key) as broker:
         snapshot = await broker.snapshot()

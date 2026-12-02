@@ -14,7 +14,9 @@ import { AssistantPage } from './components/AssistantPage'
 import { TradeHistoryPage } from './features/trade-history/TradeHistoryPage'
 import { BrokerPage } from './features/broker/BrokerPage'
 import { BrokerAssistantPage } from './features/broker/BrokerAssistantPage'
+import { OptionsResearchPage } from './features/broker/OptionsResearchPage'
 import { DemoStrategiesPage } from './features/broker/DemoStrategiesPage'
+import type { ResearchStrategyId } from './features/broker/optionsResearch'
 import { getConnectionStatus, type ConnectorDevice } from './features/broker/connectionStatus'
 import { authClient } from './auth-client'
 import { RecoveryCodesPanel } from './features/account/RecoveryCodesPanel'
@@ -152,6 +154,7 @@ function SectionPreview({ active }: { active: string }) {
 }
 
 function App() {
+  const [researchStrategy, setResearchStrategy] = useState<ResearchStrategyId>('hold')
   const reduceMotion = useReducedMotion()
   const [active, setActive] = useState(() => window.location.pathname === '/app/trading' ? 'Bots & Strategies' : window.location.pathname === '/app/security' ? 'Security' : 'Overview')
   const [theme, setTheme] = useState<'light' | 'dark'>(() => window.localStorage.getItem('trc-theme') === 'light' ? 'light' : 'dark')
@@ -425,9 +428,10 @@ function App() {
           </> : brokerPage ? <>
             <BrokerPage focus={active === 'Positions' ? 'positions' : 'accounts'} />
             <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>MT5 SNAPSHOTS <i /> DEMO BOT IN CONNECTOR</span><span>Built for clarity.</span></footer>
-          </> : active === 'Bots & Strategies' ? <>
-            <DemoStrategiesPage />
-            <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>MT5 DEMO STRATEGIES <i /> LIVE MODE DISABLED</span><span>Built for clarity.</span></footer>
+          </> : active === 'Bots & Strategies' || active === 'Backtests' ? <>
+            <DemoStrategiesPage selectedResearchStrategy={researchStrategy} onResearchStrategyChange={(id) => setResearchStrategy(id as ResearchStrategyId)} />
+            <OptionsResearchPage selectedStrategy={researchStrategy} onStrategyChange={setResearchStrategy} />
+            <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>SIMULATED OPTIONS RESEARCH <i /> BROKER ORDERS DISABLED</span><span>Built for clarity.</span></footer>
           </> : active === 'Trade History' ? <>
             {simulationAvailable ? <TradeHistoryPage key={`${userId}:${account?.id ?? 'unavailable'}`} accountId={account?.id ?? ''} accountLabel={account?.label ?? 'Selected account'} currency={account?.balance.currency ?? 'USD'} userId={userId} /> : <SectionPreview active={active} />}
             <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>{simulationAvailable ? 'SIMULATION' : 'MT5 READ ONLY'} <i /> LIVE MODE DISABLED</span><span>Built for clarity.</span></footer>

@@ -26,7 +26,8 @@ class ConnectorBoundaryTests(unittest.TestCase):
         try:
             self.assertEqual(str(app.demo_arm_control.cget("state")), "disabled")
             app._set_connected_environment("DEMO")
-            self.assertEqual(str(app.demo_arm_control.cget("state")), "normal")
+            self.assertEqual(str(app.demo_arm_control.cget("state")), "disabled")
+            self.assertEqual(str(app.demo_run_button.cget("state")), "disabled")
             app.demo_arm.set(True)
             app.demo_watch.set(True)
             app._set_connected_environment("LIVE")

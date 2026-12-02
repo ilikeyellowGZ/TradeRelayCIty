@@ -1,6 +1,6 @@
 # Windows connector development
 
-The source package is in `connector/`. It provides a Tk setup window, protected local configuration, Windows Credential Manager storage, a SQLite command journal, per-user pairing, and MT5 snapshot upload. A separate, explicitly armed EURUSD demo bot path is described in [MT5 demo bot test](demo-bot.md). Live-account orders remain disabled.
+The source package is in `connector/`. It provides a Tk setup window, protected local configuration, Windows Credential Manager storage, a SQLite command journal, per-user pairing, and read-only MT5 snapshot upload. Broker order submission is disabled for both DEMO and LIVE accounts. The earlier demo bot path is documented in [MT5 demo bot test](demo-bot.md).
 
 ## Build
 
@@ -20,7 +20,7 @@ The **Open website and MT5** button also launches the local MetaTrader 5 applica
 
 ## Website download
 
-The public landing page has a **Download app for Windows** button. It downloads `TradeRelayCity-Connector-Windows.exe` directly without a website login or ZIP extraction. The executable and its window use the web app's candlestick logo. It is a portable connector with a session-armed demo bot, not an installer.
+The public landing page has a **Download app for Windows** button. It downloads `TradeRelayCity-Connector-Windows.exe` directly without a website login or ZIP extraction. The executable and its window use the web app's candlestick logo. It is a portable read-only connector, not an installer.
 
 To refresh the website download after connector changes, rebuild and then build the website from the project root:
 
@@ -42,7 +42,7 @@ The packaging script checks the executable copy and enforces Cloudflare's 25 MiB
 
 The test initializes the official MCP Python SDK, calls MT5's required `get_workspace_info` pre-flight, discovers tools, and reads `get_trading_account_info` only when its discovered schema requires no arguments. It then takes a read-only account and position snapshot and labels the detected broker, server, login, currency, and **DEMO** or **LIVE** mode. Snapshot sync reads `get_trading_open_positions` and requires the website's account mode and observation time to match the connector's snapshot. A LIVE account remains read-only in this build. These checks never invoke a `trade_*` operation. Reported tools are filtered to an explicit read-only allowlist.
 
-DEMO bot controls start disabled until the connector verifies a DEMO account through the local check or a paired snapshot. A LIVE account, failed check, failed sync, or sign-out clears the session arm and disables those controls.
+DEMO bot controls remain disabled regardless of the connected account. A LIVE account, failed check, failed sync, or sign-out also clears any session arm.
 
 If the test reports **HTTP 401**, MT5 rejected the saved key. In **Tools > Options > MCP**, copy the current key for the **terminal** endpoint and paste only the token into the connector's Bearer key field (omit `Bearer `). Save and retry. The connector does not read `MT5_API_KEY` from `.dev.vars`. If the MCP tab or internal server is missing, update MT5 and confirm the internal server is enabled before retrying. After downloading an updated app, close the old connector before launching the new executable.
 
@@ -54,8 +54,8 @@ The connector runs MT5's required `get_workspace_info` pre-flight before its oth
 
 **Sign out and disconnect** in the Windows connector stops automatic sync and demo monitoring, revokes that device's pairing on the website, and removes the saved device and MT5 credentials. A running sync or demo cycle must finish first. If the website is unreachable, automatic activity stays off and the connector keeps the device credential so sign-out can be retried; the device can also be revoked from **Accounts** on the website. The website's **Sign out** button ends the browser session separately. Neither action closes open MT5 positions.
 
-Pairing and snapshot upload are source-implemented and locally tested; the public-account revision still needs a hosted two-user check. Open-position field mapping has only synthetic test coverage because the local terminal currently reports no open positions. The separately armed demo bot has guarded order submission and reconciliation code, but no broker demo fill has been verified. Live-account order execution stays disabled. Closing the connector stops local work but does not close MT5 positions.
+Pairing and snapshot upload are source-implemented and locally tested; the public-account revision still needs a hosted two-user check. Open-position field mapping has only synthetic test coverage because the local terminal currently reports no open positions. Historical guarded demo-bot code remains in the repository, but its UI controls and order submission path are disabled. No broker demo fill has been verified. Closing the connector stops local work but does not close MT5 positions.
 
 ## 2026-11-19 guarded demo bot update
 
-The separately armed DEMO bot and its validation status are recorded in [MT5 demo bot test](demo-bot.md) and [demo bot validation](validation-2026-11-19-demo-bot.md). This local execution path does not enable live-account entries or turn the website into an order entry screen.
+The earlier separately armed DEMO bot and its historical validation status are recorded in [MT5 demo bot test](demo-bot.md) and [demo bot validation](validation-2026-11-19-demo-bot.md). Its runtime order path is now disabled. The website's options lab remains simulation-only.

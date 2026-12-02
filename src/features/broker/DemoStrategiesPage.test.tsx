@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { DemoStrategiesPage } from './DemoStrategiesPage'
 
 const fetchMock = vi.fn()
@@ -20,4 +20,55 @@ it('shows a paired LIVE account as read only without DEMO strategy controls', as
   expect(screen.getByText(/Automatic live orders are unavailable/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Save strategy draft' })).toBeNull()
   expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+it('shows all twelve research strategies and HOLD without a paired DEMO account', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ accounts: [] }) })
+
+  render(<DemoStrategiesPage />)
+
+  const library = screen.getByRole('region', { name: 'Strategy library' })
+  expect(within(library).getAllByText('Select for backtest')).toHaveLength(12)
+  for (const name of ['Trend following', 'Range trading', 'Breakout', 'End-of-day breakout', 'Mean reversion', 'Momentum', 'News breakout', '50 EMA Pullback', 'Breakout and Retest', 'Daily RSI Divergence', 'Fibonacci Pullback', 'Scalping Preset']) {
+    expect(within(library).getByText(name)).toBeTruthy()
+  }
+  expect(within(library).getByRole('button', { name: 'Select HOLD' }).getAttribute('aria-pressed')).toBe('true')
+  expect(await screen.findByRole('heading', { name: 'Pair a DEMO account first' })).toBeTruthy()
+  expect(within(library).queryByRole('button', { name: /activate/i })).toBeNull()
+})
+
+it('reveals the stored signal and exit rules for a selected strategy', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ accounts: [] }) })
+
+  render(<DemoStrategiesPage />)
+
+  const news = screen.getByText('News breakout')
+  fireEvent.click(news)
+  expect(news.closest('details')?.open).toBe(true)
+  const library = screen.getByRole('region', { name: 'Strategy library' })
+  expect(within(library).getByText(/15 minutes before release/)).toBeTruthy()
+  expect(within(library).getByText(/one entry per symbol per event/)).toBeTruthy()
+  expect(within(library).getByText(/after 30 minutes/)).toBeTruthy()
+})
+
+it('sorts by timeframe fit, filters compatible intervals, and selects both new choices', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ accounts: [] }) })
+  render(<DemoStrategiesPage />)
+  const library = screen.getByRole('region', { name: 'Strategy library' })
+  fireEvent.change(within(library).getByLabelText('Chart interval'), { target: { value: 'M5' } })
+  const names = () => [...library.querySelectorAll('.strategy-catalog-name')].map((item) => item.textContent)
+  expect(names()[0]).toBe('Scalping Preset')
+  fireEvent.click(within(library).getByLabelText('Show compatible intervals only'))
+  expect(names()).toEqual(['Scalping Preset'])
+  fireEvent.click(within(library).getByText('Scalping Preset'))
+  fireEvent.click(within(library).getByRole('button', { name: 'Select for backtest' }))
+  expect(within(library).getByText(/Selected for backtest: Scalping Preset/)).toBeTruthy()
+  fireEvent.click(within(library).getByLabelText('Show compatible intervals only'))
+  fireEvent.change(within(library).getByLabelText('Chart interval'), { target: { value: 'H4' } })
+  fireEvent.change(within(library).getByLabelText('Sort strategies'), { target: { value: 'complexity' } })
+  expect(names()[0]).toBe('Trend following')
+  fireEvent.click(within(library).getByText('Fibonacci Pullback'))
+  const fibonacci = within(library).getByText('Fibonacci Pullback').closest('details')!
+  fireEvent.click(within(fibonacci).getByRole('button', { name: 'Select for backtest' }))
+  expect(within(library).getByText(/Selected for backtest: Fibonacci Pullback/)).toBeTruthy()
 })

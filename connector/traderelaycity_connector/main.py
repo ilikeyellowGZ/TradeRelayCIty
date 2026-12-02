@@ -149,7 +149,7 @@ class ConnectorApp(tk.Tk):
         self.sign_out_button = ttk.Button(outer, text="Sign out and disconnect", command=self.sign_out)
         self.sign_out_button.pack(anchor="w", pady=(0, 10))
         ttk.Separator(outer).pack(fill="x", pady=3)
-        self.demo_arm_control = ttk.Checkbutton(outer, text="Arm EURUSD DEMO orders for this session (one per UTC day)", variable=self.demo_arm, state="disabled")
+        self.demo_arm_control = ttk.Checkbutton(outer, text="Broker orders disabled · use simulated options backtester", variable=self.demo_arm, state="disabled")
         self.demo_arm_control.pack(anchor="w", pady=(5, 3))
         self.demo_watch_control = ttk.Checkbutton(outer, text="Run the demo bot every 15 minutes while armed", variable=self.demo_watch, state="disabled")
         self.demo_watch_control.pack(anchor="w", pady=(0, 5))
@@ -157,7 +157,7 @@ class ConnectorApp(tk.Tk):
         self.demo_run_button.pack(anchor="w", pady=(0, 10))
         ttk.Separator(outer).pack(fill="x", pady=7)
         ttk.Label(outer, textvariable=self.message, style="Hint.TLabel").pack(fill="x", anchor="w")
-        ttk.Label(outer, text="Demo entries need a closed-bar setup, AI approval, broker calculations, order check and protective stop. Missing data blocks the order.", style="Hint.TLabel").pack(fill="x", anchor="w", pady=(8, 0))
+        ttk.Label(outer, text="MT5 sync is read only. Strategy and options trades are simulated from imported CSV data.", style="Hint.TLabel").pack(fill="x", anchor="w", pady=(8, 0))
 
     def save(self) -> bool:
         APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -277,13 +277,11 @@ class ConnectorApp(tk.Tk):
 
     def _set_connected_environment(self, environment: str | None) -> None:
         self.connected_environment = environment if environment in ("DEMO", "LIVE") else None
-        if self.connected_environment != "DEMO":
-            self.demo_arm.set(False)
-            self.demo_watch.set(False)
-        state = "normal" if self.connected_environment == "DEMO" else "disabled"
-        self.demo_arm_control.configure(state=state)
-        self.demo_watch_control.configure(state=state)
-        self.demo_run_button.configure(state=state)
+        self.demo_arm.set(False)
+        self.demo_watch.set(False)
+        self.demo_arm_control.configure(state="disabled")
+        self.demo_watch_control.configure(state="disabled")
+        self.demo_run_button.configure(state="disabled")
 
     def _drain_sync_results(self) -> None:
         try:

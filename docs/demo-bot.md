@@ -1,5 +1,7 @@
 # MT5 demo bot test
 
+> Current status: broker order execution is disabled. The connector's demo-order controls remain disabled and its send-order tool is blocked. This document records the earlier guarded demo-bot design and historical validation; use the simulated CSV options research workflow in [options-research.md](options-research.md).
+
 The Windows connector has a guarded, local EURUSD demo bot. The website Trading page lets you save account-bound variants of its sweep/displacement/FVG setup and activate one. AI can draft the bounded settings from your description; you review, save, and activate the result. The connector checks fully closed M15 and H1 bars against the active setup, asks the configured Worker AI provider to approve an exact candidate, and sizes a market order using MT5's account-currency profit and margin calculations. The AI cannot choose a different symbol, side, entry, stop, target, or volume. The local risk engine makes the final decision.
 
 ## Setup

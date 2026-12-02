@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Bot, Check, ShieldCheck, Sparkles } from 'lucide-react'
+import { rankStrategies, strategyCatalog, timeframeFit, type ChartInterval } from './strategyCatalog'
 import './broker.css'
 
 type Config = { type: 'sweep_fvg_v1'; symbol: 'EURUSD'; sweepLookback: number; displacementAtr: number; minGapAtr: number; rewardRisk: number }
 type Account = { id: string; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE'; observedAt: string | null; stale: boolean }
 type Strategy = { id: string; name: string; config: Config; active: boolean; updatedAt: number }
 const initial: Config = { type: 'sweep_fvg_v1', symbol: 'EURUSD', sweepLookback: 8, displacementAtr: 1.2, minGapAtr: 0.1, rewardRisk: 2 }
+type ResearchReport = { strategy_id: string; timeframe: string; mode: 'SIMULATED'; summary: { signals: number; eligible_sessions: number; simulated_options_trades: number; win_rate: number | null; win_rate_sample_size: number } }
 
 async function json<T>(response: Response): Promise<T> {
   const value = await response.json() as T & { error?: string }
@@ -13,7 +15,7 @@ async function json<T>(response: Response): Promise<T> {
   return value
 }
 
-export function DemoStrategiesPage() {
+export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrategyChange }: { selectedResearchStrategy?: string; onResearchStrategyChange?: (id: string) => void } = {}) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [accountId, setAccountId] = useState('')
   const [strategies, setStrategies] = useState<Strategy[]>([])
@@ -25,6 +27,13 @@ export function DemoStrategiesPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [chartInterval, setChartInterval] = useState<ChartInterval>('H1')
+  const [catalogSort, setCatalogSort] = useState<'fit' | 'complexity'>('fit')
+  const [compatibleOnly, setCompatibleOnly] = useState(false)
+  const [researchStrategy, setResearchStrategy] = useState('hold')
+  const [researchReport, setResearchReport] = useState<ResearchReport | null>(null)
+  const [reportError, setReportError] = useState('')
+  useEffect(() => { if (selectedResearchStrategy !== undefined) setResearchStrategy(selectedResearchStrategy) }, [selectedResearchStrategy])
 
   async function refresh(id: string) {
     const result = await json<{ strategies: Strategy[] }>(await fetch(`/api/broker/accounts/${encodeURIComponent(id)}/strategies`, { cache: 'no-store' }))
@@ -56,6 +65,26 @@ export function DemoStrategiesPage() {
   const update = (key: keyof Config, value: string) => setConfig((previous) => ({ ...previous, [key]: Number(value) }))
   const demoAccounts = accounts.filter((account) => account.environment === 'DEMO')
   const liveAccounts = accounts.filter((account) => account.environment === 'LIVE')
+  const rankedCatalog = rankStrategies(strategyCatalog, chartInterval, catalogSort).filter((strategy) => !compatibleOnly || timeframeFit(strategy, chartInterval) !== 'Unavailable')
+  const chosen = strategyCatalog.find((strategy) => strategy.backtestId === researchStrategy)
+  const matchedReport = researchReport?.strategy_id === researchStrategy && researchReport.timeframe === chartInterval ? researchReport : null
+  const selectResearch = (id: string) => {
+    setResearchStrategy(id)
+    const selected = strategyCatalog.find((item) => item.backtestId === id)
+    if (selected) setChartInterval(selected.timeframe)
+    onResearchStrategyChange?.(id)
+  }
+  async function importResearchReport(file: File | undefined) {
+    setReportError('')
+    if (!file) return
+    try {
+      const parsed = JSON.parse(await file.text()) as ResearchReport & { strategyId?: string; summary: ResearchReport['summary'] & { eligibleSessions?: number; simulatedOptionsTrades?: number; winRate?: number | null; winRateSampleSize?: number } }
+      const value: ResearchReport = parsed.strategyId ? { strategy_id: parsed.strategyId, timeframe: parsed.timeframe, mode: parsed.mode, summary: { signals: parsed.summary.signals, eligible_sessions: parsed.summary.eligibleSessions ?? -1, simulated_options_trades: parsed.summary.simulatedOptionsTrades ?? -1, win_rate: parsed.summary.winRate ?? null, win_rate_sample_size: parsed.summary.winRateSampleSize ?? -1 } } : parsed
+      const counts = value.summary
+      if (value.mode !== 'SIMULATED' || !strategyCatalog.some((item) => item.backtestId === value.strategy_id) || !['M1', 'M5', 'M15', 'H1', 'H4', 'D1'].includes(value.timeframe) || !counts || ![counts.signals, counts.eligible_sessions, counts.simulated_options_trades, counts.win_rate_sample_size].every((count) => Number.isInteger(count) && count >= 0) || (counts.win_rate !== null && (typeof counts.win_rate !== 'number' || counts.win_rate < 0 || counts.win_rate > 1))) throw new Error('Choose a simulated listed-options backtest report with signal and trade counts.')
+      setResearchReport(value)
+    } catch (cause) { setResearchReport(null); setReportError(cause instanceof Error ? cause.message : 'Could not read the report.') }
+  }
   const fields: { key: 'sweepLookback' | 'displacementAtr' | 'minGapAtr' | 'rewardRisk'; label: string; help: string; min: number; max: number; step: number }[] = [
     { key: 'sweepLookback', label: 'Sweep window', help: 'Recent closed M15 bars searched for a liquidity sweep.', min: 4, max: 16, step: 1 },
     { key: 'displacementAtr', label: 'Displacement strength', help: 'Minimum candle body as a multiple of ATR.', min: 0.8, max: 2, step: 0.1 },
@@ -64,27 +93,57 @@ export function DemoStrategiesPage() {
   ]
 
   return <section className="broker-page strategy-page" aria-labelledby="strategy-title">
-    <div className="page-intro page-intro--simple broker-intro"><div><div className="overline"><span className="overline-line" />DEMO AUTOMATION</div><h1 id="strategy-title">Bots &amp; Strategies<span className="title-period">.</span></h1><p className="page-subtitle">Create a EURUSD strategy, activate it for your paired DEMO account, then run the Windows connector bot.</p></div></div>
-    <div className="broker-state-note" role="note"><ShieldCheck size={19} /><span>Activation only selects the setup rules. The Windows connector must still be armed. A cycle can return HOLD when no closed-bar setup or AI approval exists. LIVE entries remain disabled.</span></div>
+    <div className="page-intro page-intro--simple broker-intro"><div><div className="overline"><span className="overline-line" />DEMO AUTOMATION</div><h1 id="strategy-title">Bots &amp; Strategies<span className="title-period">.</span></h1><p className="page-subtitle">Browse stored strategy rules or create a EURUSD setup for a paired DEMO account.</p></div></div>
+    <div className="broker-state-note" role="note"><ShieldCheck size={19} /><span>MT5 sync is read only and broker orders are disabled. Saved EURUSD DEMO drafts can be reviewed, but activation does not submit an order. Listed-options trades remain simulated.</span></div>
+    <section className="panel strategy-catalog" aria-labelledby="strategy-library-title">
+      <div className="broker-panel-heading"><div><span className="eyebrow">RULE DEFINITIONS</span><h2 id="strategy-library-title">Strategy library</h2></div><span className="broker-count">{strategyCatalog.length}</span></div>
+      <p>Choose a research setup for the simulated listed-options CSV backtester. Stored EURUSD DEMO drafts remain separate; MT5 account reads and this lab never place an order.</p>
+      <div className="strategy-research-controls">
+        <label>Chart interval<select value={chartInterval} onChange={(event) => setChartInterval(event.target.value as ChartInterval)}>{(['M1', 'M5', 'M15', 'H1', 'H4', 'D1'] as const).map((interval) => <option key={interval}>{interval}</option>)}</select></label>
+        <label>Sort strategies<select value={catalogSort} onChange={(event) => setCatalogSort(event.target.value as 'fit' | 'complexity')}><option value="fit">Best timeframe fit</option><option value="complexity">Least complex</option></select></label>
+        <label className="strategy-research-check"><input type="checkbox" checked={compatibleOnly} onChange={(event) => setCompatibleOnly(event.target.checked)} />Show compatible intervals only</label>
+      </div>
+      <div className="strategy-hold"><div><strong>HOLD</strong><span>Default baseline · no directional signal</span></div><button type="button" aria-pressed={researchStrategy === 'hold'} onClick={() => selectResearch('hold')}>Select HOLD</button></div>
+      <p className="strategy-catalog-conventions">Chart interval, expected holding period, and option days to expiry are separate. Every options entry needs fresh bid/ask quotes, a spread cap, fees, expiry cutoff, and a contract risk check.</p>
+      <div className="strategy-catalog-list">{rankedCatalog.map((strategy) => { const fit = timeframeFit(strategy, chartInterval); const missing = fit === 'Unavailable' ? `Requires ${[strategy.timeframe, ...strategy.supported].join(' or ')} candles; selected ${chartInterval}.` : strategy.id === 'news-breakout' ? 'Historical event timestamps and options quotes required.' : strategy.id === 'end-of-day-breakout' ? 'Session schedule and options quotes required.' : 'Historical options bid/ask quotes required for simulation.'; return <details key={strategy.id}>
+        <summary><span className="strategy-catalog-name">{strategy.name}</span><span className="strategy-catalog-timeframe">{strategy.timeframe} · complexity {strategy.complexity}/5</span><span className={fit === 'Unavailable' ? 'strategy-draft' : 'strategy-active'}>{fit}</span></summary>
+        <p className="strategy-availability">{missing}</p>
+        <dl>
+          <div><dt>Chart intervals</dt><dd>Primary {strategy.timeframe}; supported {strategy.supported.length ? strategy.supported.join(', ') : 'none'}</dd></div>
+          <div><dt>Expected holding</dt><dd>{strategy.holdingPeriod}</dd></div>
+          <div><dt>Option expiry</dt><dd>Configured in the backtester, separate from chart interval and holding period.</dd></div>
+          <div><dt>Signal</dt><dd>{strategy.signal}</dd></div>
+          <div><dt>Stop</dt><dd>{strategy.stop}</dd></div>
+          <div><dt>Exit</dt><dd>{strategy.exit}</dd></div>
+          <div><dt>Required data</dt><dd>{strategy.requirements}</dd></div>
+          <div><dt>Stored defaults</dt><dd>{strategy.defaults}</dd></div>
+        </dl>
+        <button type="button" className="strategy-research-select" aria-pressed={researchStrategy === strategy.backtestId} onClick={() => selectResearch(strategy.backtestId)}>Select for backtest</button>
+      </details> })}</div>
+      <div className="strategy-research-summary" role="status"><strong>Selected for backtest: {chosen?.name ?? 'HOLD'}</strong><span>Chart interval: {chartInterval} · Expected holding: {chosen?.holdingPeriod ?? 'None'} · Option days to expiry: set in backtester</span><span>Backtester ID: {researchStrategy}</span><a href="#options-research-title">Open options lab</a></div>
+      <label className="strategy-report-import">Import simulated backtest report (JSON)<input type="file" accept=".json,application/json" onChange={(event) => void importResearchReport(event.target.files?.[0])} /></label>
+      {reportError && <p role="alert">{reportError}</p>}
+      {matchedReport ? <div className="strategy-research-summary"><strong>Signal frequency: {matchedReport.summary.signals} signals across {matchedReport.summary.eligible_sessions} eligible sessions</strong><span>{matchedReport.summary.simulated_options_trades} signals became simulated options trades.</span>{matchedReport.summary.win_rate !== null && <span>Win rate after costs: {(matchedReport.summary.win_rate * 100).toFixed(1)}% across {matchedReport.summary.win_rate_sample_size} closed, priced trades.</span>}</div> : <p>Signal frequency appears after importing a matching simulated backtest report. No historical result is assumed.</p>}
+    </section>
     {error && <p className="broker-error" role="alert">{error}</p>}
     {notice && <p className="strategy-notice" role="status"><Check size={18} />{notice}</p>}
     {liveAccounts.length > 0 && <article className="panel broker-panel" aria-label="Live account readiness"><div className="broker-panel-heading"><div><span className="eyebrow">LIVE ACCOUNT STATUS</span><h2>Live accounts are read only</h2></div><ShieldCheck size={22} aria-hidden="true" /></div><p>These accounts can sync snapshots. Automatic live orders are unavailable until the demo order flow and each live account's broker settings pass validation.</p><ul className="broker-device-list">{liveAccounts.map((account) => <li key={account.id}><div><strong>{account.broker} · {account.server}</strong><span>LIVE · Login {account.login}</span><small>{account.observedAt ? `${account.stale ? 'Stale snapshot' : 'Last snapshot'} · ${new Date(account.observedAt).toLocaleString()}` : 'Waiting for a snapshot'}</small></div></li>)}</ul></article>}
     {loading ? <p>Loading paired accounts…</p> : demoAccounts.length === 0 ? <article className="panel broker-panel"><h2>Pair a DEMO account first</h2><p>Open Accounts, pair the Windows connector, and sync an MT5 DEMO snapshot. Your strategy will then be bound to that account.</p></article> : <>
       <label className="strategy-account">DEMO account<select value={accountId} onChange={(event) => setAccountId(event.target.value)}>{demoAccounts.map((account) => <option key={account.id} value={account.id}>{account.broker} · {account.server} · {account.login}</option>)}</select></label>
       <div className="strategy-grid">
-        <div className="panel strategy-ai"><div className="broker-panel-heading"><div><span className="eyebrow">AI ASSISTED DRAFT</span><h2>Describe your setup</h2></div><Sparkles size={22} aria-hidden="true" /></div><p>Describe how selective you want the EURUSD sweep and FVG setup to be. AI can suggest settings for this template; it cannot add new indicators or trade directly.</p><label htmlFor="strategy-description">Your strategy idea</label><textarea id="strategy-description" value={description} onChange={(event) => setDescription(event.target.value)} minLength={20} maxLength={1000} rows={4} placeholder="For EURUSD demo, use a stronger displacement candle and a wider fair value gap, with a 2:1 target." /><button type="button" className="pill-button pill-button--secondary" disabled={busy || description.trim().length < 20} onClick={() => void act(async () => { const draft = await json<{ name: string; config: Config; explanation: string; provider: string }>(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/draft`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ description }) })); setName(draft.name); setConfig(draft.config); setDraftExplanation(draft.explanation); setNotice('AI draft loaded into the editor. Review it, save it, then activate it.') })}>{busy ? 'Drafting…' : 'Draft with AI'}</button>{draftExplanation && <p className="strategy-ai-explanation">{draftExplanation}</p>}</div>
+        <div className="panel strategy-ai"><div className="broker-panel-heading"><div><span className="eyebrow">AI ASSISTED DRAFT</span><h2>Describe your setup</h2></div><Sparkles size={22} aria-hidden="true" /></div><p>Describe how selective you want the EURUSD sweep and FVG setup to be. AI can suggest settings for this template; it cannot add new indicators or trade directly.</p><label htmlFor="strategy-description">Your strategy idea</label><textarea id="strategy-description" value={description} onChange={(event) => setDescription(event.target.value)} minLength={20} maxLength={1000} rows={4} placeholder="For EURUSD demo, use a stronger displacement candle and a wider fair value gap, with a 2:1 target." /><button type="button" className="pill-button pill-button--secondary" disabled={busy || description.trim().length < 20} onClick={() => void act(async () => { const draft = await json<{ name: string; config: Config; explanation: string; provider: string }>(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/draft`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ description }) })); setName(draft.name); setConfig(draft.config); setDraftExplanation(draft.explanation); setNotice('AI draft loaded into the editor. Review it, save it, then select it for review.') })}>{busy ? 'Drafting…' : 'Draft with AI'}</button>{draftExplanation && <p className="strategy-ai-explanation">{draftExplanation}</p>}</div>
         <form className="panel strategy-editor" onSubmit={(event) => { event.preventDefault(); void act(async () => {
           await json(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, config }) }))
-          setNotice('Strategy saved as a draft. Activate it below to use it in the connector.')
+          setNotice('Strategy saved as a draft. Select it below for review; broker orders remain disabled.')
         }) }}>
           <div className="broker-panel-heading"><div><span className="eyebrow">CLOSED BAR RULES</span><h2>Create a strategy</h2></div><Bot size={22} aria-hidden="true" /></div>
-          <p className="strategy-help">EURUSD · M15 entry · H1 trend. The connector checks a sweep, displacement, and fair value gap before asking AI for approval.</p>
+          <p className="strategy-help">EURUSD · M15 entry · H1 trend. These sweep, displacement, and fair value gap settings are stored for review while connector broker orders remain disabled.</p>
           <label>Strategy name<input value={name} onChange={(event) => setName(event.target.value)} minLength={3} maxLength={60} required /></label>
           <div className="strategy-fields">{fields.map((field) => <label key={field.key}>{field.label}<input type="number" value={config[field.key]} min={field.min} max={field.max} step={field.step} onChange={(event) => update(field.key, event.target.value)} required /><small>{field.help}</small></label>)}</div>
           <button className="pill-button pill-button--primary" disabled={busy} type="submit">{busy ? 'Saving…' : 'Save strategy draft'}</button>
         </form>
         <div className="panel strategy-list"><div className="broker-panel-heading"><div><span className="eyebrow">ACCOUNT SETUPS</span><h2>Saved strategies</h2></div><span className="broker-count">{strategies.length}</span></div>
-          {strategies.length === 0 ? <p>No strategies yet. Save one, then activate it.</p> : <ul>{strategies.map((strategy) => <li key={strategy.id}><div><strong>{strategy.name}</strong><small>EURUSD · sweep {strategy.config.sweepLookback} bars · {strategy.config.rewardRisk}:1 target</small><span className={strategy.active ? 'strategy-active' : 'strategy-draft'}>{strategy.active ? 'Active for DEMO bot' : 'Draft'}</span></div><div className="strategy-actions"><button type="button" disabled={busy} onClick={() => { setName(strategy.name + ' copy'); setConfig(strategy.config) }}>Use settings</button>{strategy.active ? <button type="button" disabled={busy} onClick={() => void act(async () => { await json(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/deactivate`, { method: 'POST' })); setNotice('Strategy deactivated. Bot cycles will HOLD.') })}>Deactivate</button> : <button type="button" disabled={busy} onClick={() => void act(async () => { await json(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/${encodeURIComponent(strategy.id)}/activate`, { method: 'POST' })); setNotice(`${strategy.name} is active for this DEMO account.`) })}>Activate</button>}</div></li>)}</ul>}
+          {strategies.length === 0 ? <p>No strategies yet. Save one, then select it for review.</p> : <ul>{strategies.map((strategy) => <li key={strategy.id}><div><strong>{strategy.name}</strong><small>EURUSD · sweep {strategy.config.sweepLookback} bars · {strategy.config.rewardRisk}:1 target</small><span className={strategy.active ? 'strategy-active' : 'strategy-draft'}>{strategy.active ? 'Selected DEMO draft · orders disabled' : 'Draft'}</span></div><div className="strategy-actions"><button type="button" disabled={busy} onClick={() => { setName(strategy.name + ' copy'); setConfig(strategy.config) }}>Use settings</button>{strategy.active ? <button type="button" disabled={busy} onClick={() => void act(async () => { await json(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/deactivate`, { method: 'POST' })); setNotice('Strategy deactivated. Broker orders remain disabled.') })}>Deselect</button> : <button type="button" disabled={busy} onClick={() => void act(async () => { await json(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/${encodeURIComponent(strategy.id)}/activate`, { method: 'POST' })); setNotice(`${strategy.name} is selected for this DEMO account; broker orders remain disabled.`) })}>Select draft</button>}</div></li>)}</ul>}
         </div>
       </div>
       <div className="broker-state-note"><Sparkles size={19} /><span>AI reviews a confirmed candidate during each bot cycle. The strategy editor sets deterministic rules; AI does not place orders or guarantee a BUY or SELL.</span></div>
