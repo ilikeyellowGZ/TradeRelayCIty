@@ -27,7 +27,7 @@ class SqliteD1 {
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0016_broker_demo_strategies.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0017_broker_research_selections.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0018_broker_live_controls.sql', import.meta.url), 'utf8'))
-    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0019_activity_events.sql', import.meta.url), 'utf8'))
+    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0021_activity_events.sql', import.meta.url), 'utf8'))
   }
 
   prepare(sql: string) {
