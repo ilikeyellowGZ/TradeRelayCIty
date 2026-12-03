@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LIVE_CONTROLS, evaluateLiveReadiness, parseLiveLimits } from './live-readiness'
+import { DEFAULT_LIVE_CONTROLS, evaluateLiveReadiness, parseLiveLimits, parseMaxRiskAmount } from './live-readiness'
 
 const now = Date.parse('2026-12-03T12:00:00.000Z')
 const account = { environment: 'LIVE', deviceActive: true, observedAt: new Date(now - 5_000).toISOString() }
@@ -20,6 +20,10 @@ describe('LIVE readiness policy', () => {
   })
 
   it('accepts only exact integer limits within the system ceilings', () => {
+    expect(parseMaxRiskAmount('9.99')).toBe(999)
+    expect(parseMaxRiskAmount('0.01')).toBe(1)
+    expect(parseMaxRiskAmount('50')).toBe(5000)
+    for (const amount of ['0', '-1', '1.234', '1000000', '1e3', 5, null]) expect(() => parseMaxRiskAmount(amount)).toThrow()
     expect(parseLiveLimits({ maxRiskBps: 50, maxDailyLossBps: 200, maxDrawdownBps: 1000 })).toEqual({ maxRiskBps: 50, maxDailyLossBps: 200, maxDrawdownBps: 1000 })
     expect(parseLiveLimits({ maxRiskBps: 10, maxDailyLossBps: 100, maxDrawdownBps: 500 })).toEqual({ maxRiskBps: 10, maxDailyLossBps: 100, maxDrawdownBps: 500 })
     for (const value of [
@@ -34,7 +38,7 @@ describe('LIVE readiness policy', () => {
   })
 
   it('requires a fresh, bound LIVE account and complete operator evidence', () => {
-    const controls = { ...DEFAULT_LIVE_CONTROLS, enabled: true, paused: false }
+    const controls = { ...DEFAULT_LIVE_CONTROLS, enabled: true, paused: false, maxRiskAmountCents: 1000 }
     expect(evaluateLiveReadiness(account, controls, validation, now)).toEqual({ ready: true, entryEnabled: true, reasons: [] })
     for (const changed of [
       { ...account, environment: 'DEMO' },
@@ -48,7 +52,7 @@ describe('LIVE readiness policy', () => {
   })
 
   it('keeps a ready account off until separately enabled and unpaused', () => {
-    expect(evaluateLiveReadiness(account, DEFAULT_LIVE_CONTROLS, validation, now)).toMatchObject({ ready: true, entryEnabled: false })
-    expect(evaluateLiveReadiness(account, { ...DEFAULT_LIVE_CONTROLS, enabled: true }, validation, now)).toMatchObject({ ready: true, entryEnabled: false })
+    expect(evaluateLiveReadiness(account, { ...DEFAULT_LIVE_CONTROLS, maxRiskAmountCents: 1000 }, validation, now)).toMatchObject({ ready: true, entryEnabled: false })
+    expect(evaluateLiveReadiness(account, { ...DEFAULT_LIVE_CONTROLS, enabled: true, maxRiskAmountCents: 1000 }, validation, now)).toMatchObject({ ready: true, entryEnabled: false })
   })
 })

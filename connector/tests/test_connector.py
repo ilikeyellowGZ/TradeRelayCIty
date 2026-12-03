@@ -58,15 +58,16 @@ class ConnectorBoundaryTests(unittest.TestCase):
     def test_sync_result_preserves_same_demo_arm_and_clears_it_on_failure(self):
         app = ConnectorApp()
         try:
-            app.sync_results.put((True, "2026-12-03T11:00:00Z", "DEMO", "Broker|Demo|123"))
+            app.sync_results.put((True, "2026-12-03T11:00:00Z", "DEMO", "Broker|Demo|123", "Jane Trader"))
             app._drain_sync_results()
+            self.assertIn("Jane Trader", app.status.get())
             app.demo_arm.set(True)
             app.demo_watch.set(True)
-            app.sync_results.put((True, "2026-12-03T11:00:15Z", "DEMO", "Broker|Demo|123"))
+            app.sync_results.put((True, "2026-12-03T11:00:15Z", "DEMO", "Broker|Demo|123", "Jane Trader"))
             app._drain_sync_results()
             self.assertTrue(app.demo_arm.get())
             self.assertTrue(app.demo_watch.get())
-            app.sync_results.put((False, "MCP offline", "", ""))
+            app.sync_results.put((False, "MCP offline", "", "", ""))
             app._drain_sync_results()
             self.assertFalse(app.demo_arm.get())
             self.assertFalse(app.demo_watch.get())
@@ -75,8 +76,9 @@ class ConnectorBoundaryTests(unittest.TestCase):
             app.destroy()
 
     def test_account_mode_message_distinguishes_demo_from_live(self):
-        account = {"environment": "DEMO", "broker": "Broker", "server": "Demo", "login": "123", "currency": "USD"}
+        account = {"environment": "DEMO", "name": "Jane Trader", "broker": "Broker", "server": "Demo", "login": "123", "currency": "USD"}
         self.assertIn("DEMO account", account_connection_message(account)[0])
+        self.assertIn("Jane Trader", account_connection_message(account)[1])
         self.assertIn("separate session arming", account_connection_message(account)[1])
         account["environment"] = "LIVE"
         self.assertIn("LIVE account", account_connection_message(account)[0])
@@ -180,6 +182,14 @@ class RiskEngineTests(unittest.TestCase):
         self.assertTrue(result.allowed, result.reasons)
         self.assertEqual(result.volume, D("0.09"))
         self.assertLessEqual(result.risk_amount, D("50"))
+
+    def test_account_currency_loss_ceiling_sizes_volume_down(self):
+        limited = RiskLimits(entries_enabled=True, maximum_risk_amount=D("20"))
+        result = evaluate_candidate(self.candidate, self.account, self.contract, limited)
+        self.assertTrue(result.allowed, result.reasons)
+        self.assertEqual(result.volume, D("0.03"))
+        self.assertLessEqual(result.risk_amount, D("20"))
+        self.assertFalse(evaluate_candidate(self.candidate, self.account, self.contract, RiskLimits(entries_enabled=True, maximum_risk_amount=D("0"))).allowed)
 
     def test_missing_account_currency_conversion_and_stale_data_block(self):
         wrong_currency = ContractSpec("EURUSD", "EUR", D("0.0001"), D("10"), D("0.01"), D("100"), D("0.01"), D("0"), D("0"), D("1000"))

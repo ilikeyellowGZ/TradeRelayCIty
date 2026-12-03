@@ -728,7 +728,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .mt5-status {
   display: inline-flex; min-height: 44px; min-width: 0; align-items: center; justify-content: center; gap: var(--space-2);
   padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-control);
-  color: var(--text); background: var(--surface-raised); font-size: 13px; font-weight: 650; white-space: nowrap;
+  color: var(--text); background: var(--surface-raised); font-size: 13px; font-weight: 650; white-space: normal; overflow-wrap: anywhere; text-align: left;
   cursor: pointer; transition: transform 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out;
 }
 .mt5-status:hover { border-color: var(--cream-100); background: var(--surface); }

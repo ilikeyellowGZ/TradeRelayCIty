@@ -3,7 +3,7 @@ import { ArrowUpRight, ShieldCheck } from 'lucide-react'
 import { AiQuestionOption, useAiCapability } from '../../components/AiQuestionOption'
 import './broker.css'
 
-type Account = { id: string; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE'; observedAt: string | null; stale: boolean }
+type Account = { id: string; name: string | null; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE'; observedAt: string | null; stale: boolean }
 type Answer = { answer: string; observedAt: string; stale: boolean; source: 'MT5_ACCOUNT_SNAPSHOT'; mode: 'BROKER_READ_ONLY'; supported: boolean; classification?: 'AI_INTENT' | 'UNAVAILABLE'; classifier?: { provider: string; model: string } }
 export function BrokerAssistantPage({ onOpenAccounts }: { onOpenAccounts: () => void }) {
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -66,7 +66,7 @@ export function BrokerAssistantPage({ onOpenAccounts }: { onOpenAccounts: () => 
       {loading ? <p role="status">Loading MT5 accounts…</p> : accounts.length === 0 ? <div className="broker-empty"><h2>No broker snapshot yet</h2><p>Pair the Windows connector and sync an MT5 account first.</p></div> : <>
         <label htmlFor="broker-assistant-account">Account snapshot</label>
         <select id="broker-assistant-account" value={selected} onChange={(event) => { setSelected(event.target.value); setAnswer(null) }}>
-          {accounts.map((account) => <option key={account.id} value={account.id}>{account.broker} · {account.server} · {account.environment} · {account.login}</option>)}
+          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name ? `${account.name} · ` : ''}{account.broker} · {account.server} · {account.environment} · {account.login}</option>)}
         </select>
         <p className="broker-assistant-time">{chosen?.observedAt ? `Observed ${new Date(chosen.observedAt).toLocaleString()}${chosen.stale ? ' · Stale snapshot' : ''}` : 'No observation time available'}</p>
         <form onSubmit={(event) => void ask(event)}>

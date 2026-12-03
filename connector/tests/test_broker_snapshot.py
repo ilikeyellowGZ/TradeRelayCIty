@@ -13,7 +13,7 @@ from traderelaycity_connector.cloud_client import CloudClient, CloudClientError,
 def account(state="connected", account_type="demo"):
     return {
         "account": {
-            "broker": "FxPro", "server": "FxPro-MT5 Demo", "login": "12345",
+            "name": "Jane Trader", "broker": "FxPro", "server": "FxPro-MT5 Demo", "login": "12345",
             "type": account_type, "currency": "USD", "balance": 10000.0, "equity": 9990.0,
             "margin": 125.0, "margin_free": 9865.0, "profit": -10.0,
         },
@@ -29,6 +29,7 @@ class BrokerSnapshotTests(unittest.TestCase):
         }], "orders": []}
         result = normalize_mt5_snapshot(account(), trades, datetime(2026, 11, 18, 8, tzinfo=timezone.utc))
         self.assertEqual(result["account"]["environment"], "DEMO")
+        self.assertEqual(result["account"]["name"], "Jane Trader")
         self.assertEqual(result["positions"][0]["side"], "BUY")
         self.assertEqual(result["account"]["marginUsed"], 125.0)
         self.assertEqual(result["account"]["marginFree"], 9865.0)
@@ -38,6 +39,13 @@ class BrokerSnapshotTests(unittest.TestCase):
     def test_normalizes_synchronized_demo_account_and_positions(self):
         result = normalize_mt5_snapshot(account(state="synchronized"), {"positions": [], "orders": []})
         self.assertEqual(result["account"]["environment"], "DEMO")
+
+    def test_missing_account_name_does_not_hide_connected_account(self):
+        info = account()
+        del info["account"]["name"]
+        result = normalize_mt5_snapshot(info, {"positions": [], "orders": []})
+        self.assertIsNone(result["account"]["name"])
+        self.assertEqual(result["account"]["login"], "12345")
 
     def test_normalizes_current_mcp_position_shape_without_inventing_stops(self):
         trades = {"positions": [{

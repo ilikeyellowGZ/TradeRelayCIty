@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, ShieldCheck, X } from 'lucide-react'
 import { strategyCatalog } from './strategyCatalog'
 
-type Account = { id: string; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE' }
+type Account = { id: string; name: string | null; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE' }
 type Selection = { strategyId: string; selectedAt: number }
 type Props = {
   accounts: readonly Account[]
@@ -88,7 +88,7 @@ export function ResearchSelectionFlow({ accounts, accountId, onAccountChange, pe
       <div className="broker-panel-heading"><div><span className="eyebrow">ACCOUNT STRATEGY REVIEW</span><h2 id="strategy-review-card-title">Selected strategy</h2></div><ShieldCheck size={22} aria-hidden="true" /></div>
       {loading || loadedAccountId !== accountId ? <p>Loading selected strategy…</p> : currentSelection ? <>
         <div className="strategy-review-card-main"><div><strong>{selectedStrategy?.name ?? currentSelection.strategyId}</strong><span className="strategy-active"><Check size={15} aria-hidden="true" />Selected for review · orders disabled</span></div><button type="button" className="pill-button pill-button--secondary" disabled={busy} onClick={() => void closeSelection()}>Close strategy</button></div>
-        <p><strong>Account:</strong> {account.broker} · {account.server} · Login {account.login} · DEMO</p>
+        <p><strong>Account:</strong> {account.name ? `${account.name} · ` : ''}{account.broker} · {account.server} · Login {account.login} · DEMO</p>
         <p><strong>Selected:</strong> {new Date(currentSelection.selectedAt).toLocaleString()}</p>
         <p className="strategy-review-scope">Closing removes this website selection. It does not close an MT5 position.</p>
       </> : <p>No strategy selected for this DEMO account. Choose one from the library to review it here.</p>}
@@ -100,8 +100,8 @@ export function ResearchSelectionFlow({ accounts, accountId, onAccountChange, pe
         <div className="strategy-review-dialog-top"><span className="eyebrow">REVIEW BEFORE CONFIRMING</span><button type="button" className="icon-button" aria-label="Close dialog" disabled={busy} onClick={onDismiss}><X size={19} /></button></div>
         <h2 id="strategy-review-title">{pendingStrategy.name}</h2>
         <p className="strategy-review-lead">Read the rules and choose the DEMO account to associate with this website review selection.</p>
-        <label className="strategy-account">DEMO account<select value={accountId} onChange={(event) => onAccountChange(event.target.value)} disabled={busy}>{accounts.map((item) => <option key={item.id} value={item.id}>{item.broker} · {item.server} · Login {item.login}</option>)}</select></label>
-        <p className="strategy-review-account">{account ? `${account.broker} · ${account.server} · Login ${account.login} · DEMO` : 'Choose a paired DEMO account.'}</p>
+        <label className="strategy-account">DEMO account<select value={accountId} onChange={(event) => onAccountChange(event.target.value)} disabled={busy}>{accounts.map((item) => <option key={item.id} value={item.id}>{item.name ? `${item.name} · ` : ''}{item.broker} · {item.server} · Login {item.login}</option>)}</select></label>
+        <p className="strategy-review-account">{account ? `${account.name ? `${account.name} · ` : ''}${account.broker} · ${account.server} · Login ${account.login} · DEMO` : 'Choose a paired DEMO account.'}</p>
         <dl className="strategy-review-rules">
           <div><dt>Chart interval</dt><dd>{pendingStrategy.timeframe}</dd></div>
           <div><dt>Signal</dt><dd>{pendingStrategy.signal}</dd></div>

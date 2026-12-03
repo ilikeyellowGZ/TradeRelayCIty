@@ -8,7 +8,7 @@ import { normalizeDemoDecisionRequest } from './demo-decision'
 import { normalizeDemoStrategy } from './strategy'
 import { draftDemoStrategy } from './strategy-draft'
 import { strategyCatalog } from '../../../../src/features/broker/strategyCatalog'
-import { DEFAULT_LIVE_CONTROLS, evaluateLiveReadiness, parseLiveLimits, type LiveControls, type LiveValidation } from './live-readiness'
+import { DEFAULT_LIVE_CONTROLS, evaluateLiveReadiness, parseLiveLimits, parseMaxRiskAmount, type LiveControls, type LiveValidation } from './live-readiness'
 
 type Bindings = { DB: D1Database; APP_BASE_URL?: string; BETTER_AUTH_SECRET?: string } & BrokerAiEnv
 type Variables = { ownerId: string; deviceId: string; deviceOwnerId: string }
@@ -23,23 +23,24 @@ async function pairedDemoAccount(db: D1Database, ownerId: string, accountId: str
   return account !== null
 }
 
-type LiveAccountRow = { id: string; broker: string; server: string; login: string; environment: string; observedAt: string | null }
-type LiveControlsRow = { enabled: number; paused: number; maxRiskBps: number; maxDailyLossBps: number; maxDrawdownBps: number }
+type LiveAccountRow = { id: string; name: string | null; broker: string; server: string; login: string; environment: string; currency: string; equity: number | null; observedAt: string | null }
+type LiveControlsRow = { enabled: number; paused: number; maxRiskBps: number; maxDailyLossBps: number; maxDrawdownBps: number; maxRiskAmountCents: number | null }
 
 async function pairedLiveAccount(db: D1Database, ownerId: string, accountId: string, deviceId?: string): Promise<LiveAccountRow | null> {
-  const sql = "SELECT a.id,a.broker,a.server,a.login,a.environment,s.observed_at AS observedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id AND d.revoked_at IS NULL LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.id=? AND a.owner_id=? AND a.environment='LIVE'" + (deviceId ? ' AND a.device_id=?' : '')
+  const sql = "SELECT a.id,a.name,a.broker,a.server,a.login,a.environment,a.currency,s.equity,s.observed_at AS observedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id AND d.revoked_at IS NULL LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.id=? AND a.owner_id=? AND a.environment='LIVE'" + (deviceId ? ' AND a.device_id=?' : '')
   const query = db.prepare(sql)
   return deviceId ? query.bind(accountId, ownerId, deviceId).first<LiveAccountRow>() : query.bind(accountId, ownerId).first<LiveAccountRow>()
 }
 
 async function liveAccountState(db: D1Database, ownerId: string, account: LiveAccountRow) {
-  const stored = await db.prepare('SELECT enabled,paused,max_risk_bps AS maxRiskBps,max_daily_loss_bps AS maxDailyLossBps,max_drawdown_bps AS maxDrawdownBps FROM broker_live_controls WHERE account_id=? AND owner_id=?').bind(account.id, ownerId).first<LiveControlsRow>()
+  const stored = await db.prepare('SELECT enabled,paused,max_risk_bps AS maxRiskBps,max_daily_loss_bps AS maxDailyLossBps,max_drawdown_bps AS maxDrawdownBps,max_risk_amount_cents AS maxRiskAmountCents FROM broker_live_controls WHERE account_id=? AND owner_id=?').bind(account.id, ownerId).first<LiveControlsRow>()
   const controls: LiveControls = stored ? {
     enabled: stored.enabled === 1,
     paused: stored.paused === 1,
     maxRiskBps: stored.maxRiskBps,
     maxDailyLossBps: stored.maxDailyLossBps,
     maxDrawdownBps: stored.maxDrawdownBps,
+    maxRiskAmountCents: stored.maxRiskAmountCents,
   } : { ...DEFAULT_LIVE_CONTROLS }
   const validation = await db.prepare("SELECT v.demo_order_reference AS demoOrderReference,v.stop_verified_at AS stopVerifiedAt,v.history_reconciled_at AS historyReconciledAt,v.live_tools_verified_at AS liveToolsVerifiedAt,v.operator_reviewed_at AS operatorReviewedAt FROM broker_live_validation v INNER JOIN broker_accounts demo ON demo.id=v.demo_account_id AND demo.owner_id=v.owner_id AND demo.environment='DEMO' WHERE v.account_id=? AND v.owner_id=?").bind(account.id, ownerId).first<LiveValidation>()
   const readiness = evaluateLiveReadiness({ environment: account.environment, deviceActive: true, observedAt: account.observedAt }, controls, validation, Date.now())
@@ -78,7 +79,7 @@ ownerBrokerRoutes.post('/pairing-codes', async (c) => {
 })
 
 ownerBrokerRoutes.get('/devices', async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT d.id,d.name,d.created_at AS createdAt,d.last_seen_at AS lastSeenAt,d.revoked_at AS revokedAt,d.last_state AS lastState,d.last_status_at AS statusAt,a.broker,a.server,a.login,a.environment FROM connector_devices d LEFT JOIN broker_accounts a ON a.device_id=d.id WHERE d.owner_id=? ORDER BY d.created_at DESC LIMIT 50').bind(c.get('ownerId')).all()
+  const { results } = await c.env.DB.prepare('SELECT d.id,d.name,d.created_at AS createdAt,d.last_seen_at AS lastSeenAt,d.revoked_at AS revokedAt,d.last_state AS lastState,d.last_status_at AS statusAt,a.name AS accountName,a.broker,a.server,a.login,a.environment FROM connector_devices d LEFT JOIN broker_accounts a ON a.device_id=d.id WHERE d.owner_id=? ORDER BY d.created_at DESC LIMIT 50').bind(c.get('ownerId')).all()
   c.header('cache-control', 'no-store')
   return c.json({ devices: results })
 })
@@ -98,8 +99,8 @@ ownerBrokerRoutes.get('/devices/:id/events', async (c) => {
 })
 
 ownerBrokerRoutes.get('/accounts', async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT a.id,a.device_id AS deviceId,a.broker,a.server,a.login,a.environment,a.currency,s.balance,s.equity,s.margin_used AS marginUsed,s.margin_free AS marginFree,s.floating_profit AS floatingProfit,s.positions_json AS positionsJson,s.observed_at AS observedAt,s.received_at AS receivedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.owner_id=? AND d.revoked_at IS NULL ORDER BY a.updated_at DESC LIMIT 20').bind(c.get('ownerId')).all<{
-    id: string; deviceId: string; broker: string; server: string; login: string; environment: string; currency: string; balance: number | null; equity: number | null; marginUsed: number | null; marginFree: number | null; floatingProfit: number | null; positionsJson: string | null; observedAt: string | null; receivedAt: number | null
+  const { results } = await c.env.DB.prepare('SELECT a.id,a.device_id AS deviceId,a.name,a.broker,a.server,a.login,a.environment,a.currency,s.balance,s.equity,s.margin_used AS marginUsed,s.margin_free AS marginFree,s.floating_profit AS floatingProfit,s.positions_json AS positionsJson,s.observed_at AS observedAt,s.received_at AS receivedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.owner_id=? AND d.revoked_at IS NULL ORDER BY a.updated_at DESC LIMIT 20').bind(c.get('ownerId')).all<{
+    id: string; deviceId: string; name: string | null; broker: string; server: string; login: string; environment: string; currency: string; balance: number | null; equity: number | null; marginUsed: number | null; marginFree: number | null; floatingProfit: number | null; positionsJson: string | null; observedAt: string | null; receivedAt: number | null
   }>()
   const now = Date.now()
   const accounts = results.map(({ positionsJson, ...row }) => ({
@@ -127,6 +128,27 @@ ownerBrokerRoutes.put('/accounts/:id/live-controls', async (c) => {
   if (!account) return c.json({ error: 'Paired LIVE account not found.' }, 404)
   await ensureLiveControls(c.env.DB, c.get('ownerId'), account.id)
   await c.env.DB.prepare('UPDATE broker_live_controls SET max_risk_bps=?,max_daily_loss_bps=?,max_drawdown_bps=?,updated_at=? WHERE account_id=? AND owner_id=?').bind(limits.maxRiskBps, limits.maxDailyLossBps, limits.maxDrawdownBps, Date.now(), account.id, c.get('ownerId')).run()
+  c.header('cache-control', 'no-store')
+  return c.json(await liveAccountState(c.env.DB, c.get('ownerId'), account))
+})
+
+ownerBrokerRoutes.put('/accounts/:id/live-risk-amount', async (c) => {
+  const raw = await c.req.text()
+  if (raw.length > 128) return c.json({ error: 'LIVE risk amount request too large.' }, 413)
+  let cents: number
+  try {
+    const body: unknown = JSON.parse(raw)
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).join(',') !== 'amount') throw new Error('Invalid amount')
+    cents = parseMaxRiskAmount((body as { amount: unknown }).amount)
+  } catch { return c.json({ error: 'Enter a positive amount up to 999,999.99 with at most two decimals.' }, 400) }
+  const account = await pairedLiveAccount(c.env.DB, c.get('ownerId'), c.req.param('id'))
+  if (!account) return c.json({ error: 'Paired LIVE account not found.' }, 404)
+  const age = account.observedAt ? Date.now() - Date.parse(account.observedAt) : NaN
+  if (!Number.isFinite(account.equity) || (account.equity ?? 0) <= 0 || !Number.isFinite(age) || age < 0 || age > 30_000) return c.json({ error: 'A fresh LIVE account equity snapshot is required.' }, 409)
+  const state = await liveAccountState(c.env.DB, c.get('ownerId'), account)
+  if (cents > Math.floor((account.equity as number) * state.controls.maxRiskBps / 100)) return c.json({ error: 'Maximum loss amount exceeds the account risk percentage limit.' }, 400)
+  await ensureLiveControls(c.env.DB, c.get('ownerId'), account.id)
+  await c.env.DB.prepare('UPDATE broker_live_controls SET max_risk_amount_cents=?,updated_at=? WHERE account_id=? AND owner_id=?').bind(cents, Date.now(), account.id, c.get('ownerId')).run()
   c.header('cache-control', 'no-store')
   return c.json(await liveAccountState(c.env.DB, c.get('ownerId'), account))
 })
@@ -507,13 +529,13 @@ connectorBrokerRoutes.post('/snapshot', async (c) => {
     id: string; broker: string; server: string; login: string; environment: string; currency: string
   }>()
   if (!account) {
-    await c.env.DB.prepare('INSERT OR IGNORE INTO broker_accounts(id,owner_id,device_id,broker,server,login,environment,currency,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(), ownerId, deviceId, snapshot.account.broker, snapshot.account.server, snapshot.account.login, snapshot.account.environment, snapshot.account.currency, now, now).run()
+    await c.env.DB.prepare('INSERT OR IGNORE INTO broker_accounts(id,owner_id,device_id,name,broker,server,login,environment,currency,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(), ownerId, deviceId, snapshot.account.name, snapshot.account.broker, snapshot.account.server, snapshot.account.login, snapshot.account.environment, snapshot.account.currency, now, now).run()
     account = await c.env.DB.prepare('SELECT id,broker,server,login,environment,currency FROM broker_accounts WHERE device_id=? AND owner_id=?').bind(deviceId, ownerId).first<typeof account>()
   }
   if (!account || account.broker !== snapshot.account.broker || account.server !== snapshot.account.server || account.login !== snapshot.account.login || account.environment !== snapshot.account.environment || account.currency !== snapshot.account.currency) return c.json({ error: 'Broker account changed. Re-pair this connector.' }, 409)
   const written = await c.env.DB.prepare('INSERT INTO broker_snapshots(account_id,balance,equity,margin_used,margin_free,floating_profit,positions_json,observed_at,received_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET balance=excluded.balance,equity=excluded.equity,margin_used=excluded.margin_used,margin_free=excluded.margin_free,floating_profit=excluded.floating_profit,positions_json=excluded.positions_json,observed_at=excluded.observed_at,received_at=excluded.received_at WHERE excluded.observed_at>=broker_snapshots.observed_at RETURNING account_id AS accountId').bind(account.id, snapshot.account.balance, snapshot.account.equity, snapshot.account.marginUsed, snapshot.account.marginFree, snapshot.account.floatingProfit, JSON.stringify(snapshot.positions), snapshot.observedAt, now).first<{ accountId: string }>()
   if (!written) return c.json({ error: 'Older broker snapshot rejected.' }, 409)
-  await c.env.DB.prepare('UPDATE broker_accounts SET updated_at=? WHERE id=? AND owner_id=?').bind(now, account.id, ownerId).run()
+  await c.env.DB.prepare('UPDATE broker_accounts SET name=COALESCE(?,name),updated_at=? WHERE id=? AND owner_id=?').bind(snapshot.account.name, now, account.id, ownerId).run()
   const changed = await c.env.DB.prepare("UPDATE connector_devices SET last_state='SYNCED',last_status_at=?,last_seen_at=? WHERE id=? AND owner_id=? AND revoked_at IS NULL AND last_state<>'SYNCED' RETURNING id").bind(now, now, deviceId, ownerId).first()
   if (changed) await c.env.DB.prepare('INSERT INTO connector_status_events(device_id,owner_id,state,recorded_at) VALUES(?,?,?,?)').bind(deviceId, ownerId, 'SYNCED', now).run()
   else await c.env.DB.prepare('UPDATE connector_devices SET last_status_at=?,last_seen_at=? WHERE id=? AND owner_id=? AND revoked_at IS NULL').bind(now, now, deviceId, ownerId).run()

@@ -4,7 +4,7 @@ export type LiveLimits = {
   maxDrawdownBps: number
 }
 
-export type LiveControls = LiveLimits & { enabled: boolean; paused: boolean }
+export type LiveControls = LiveLimits & { enabled: boolean; paused: boolean; maxRiskAmountCents?: number | null }
 export type LiveAccountState = { environment: string; deviceActive: boolean; observedAt: string | null }
 export type LiveValidation = {
   demoOrderReference: string
@@ -21,6 +21,13 @@ export const DEFAULT_LIVE_CONTROLS: LiveControls = {
   maxRiskBps: 50,
   maxDailyLossBps: 200,
   maxDrawdownBps: 1000,
+  maxRiskAmountCents: null,
+}
+
+export function parseMaxRiskAmount(value: unknown): number {
+  if (typeof value !== 'string' || !/^(?:0\.(?:0[1-9]|[1-9]\d?)|[1-9]\d{0,5}(?:\.\d{1,2})?)$/.test(value)) throw new Error('Enter a positive amount up to 999,999.99 with at most two decimals.')
+  const [whole, fraction = ''] = value.split('.')
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
 }
 
 export function parseLiveLimits(value: unknown): LiveLimits {
@@ -50,6 +57,7 @@ export function evaluateLiveReadiness(account: LiveAccountState, controls: LiveC
   if (!validation || !validation.demoOrderReference.trim() || !timestamps?.every((time) => Number.isSafeInteger(time) && time > 0 && time <= now)) {
     reasons.push('Verified DEMO fill and LIVE broker readiness are pending.')
   }
+  if (!Number.isSafeInteger(controls.maxRiskAmountCents ?? NaN) || (controls.maxRiskAmountCents ?? 0) < 1) reasons.push('Set a maximum loss amount for this LIVE account.')
   const ready = reasons.length === 0
   if (!controls.enabled) reasons.push('LIVE trading is not enabled for this account.')
   if (controls.paused) reasons.push('LIVE trading is paused.')

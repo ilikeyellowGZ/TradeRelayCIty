@@ -12,6 +12,8 @@ describe('MT5 connector status', () => {
 
   it('shows a recent sync and gives it priority over another offline device', () => {
     expect(getConnectionStatus([device('MCP_OFFLINE', now), device('SYNCED', now - 12_000)], now).label).toBe('MT5 MCP connected')
+    expect(getConnectionStatus([{ ...device('SYNCED', now - 12_000), accountName: 'Jane Trader' }], now).label).toBe('MT5 connected · Jane Trader')
+    expect(getConnectionStatus([{ ...device('SYNCED', now - 20_000), accountName: 'Older account' }, { ...device('SYNCED', now - 2_000), accountName: 'Current account' }], now).label).toBe('MT5 connected · Current account')
   })
 
   it('shows reported failures and ignores revoked devices', () => {

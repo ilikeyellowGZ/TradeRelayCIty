@@ -13,6 +13,7 @@ export type BrokerPosition = {
 export type BrokerSnapshot = {
   observedAt: string
   account: {
+    name: string | null
     broker: string
     server: string
     login: string
@@ -46,6 +47,7 @@ export function normalizeSnapshot(input: unknown, now: Date): BrokerSnapshot {
   if (!Number.isFinite(observedTime) || now.getTime() - observedTime > 120_000 || observedTime - now.getTime() > 30_000) throw new Error('SNAPSHOT_TIME_INVALID')
 
   const account = record(body?.account)
+  if (account?.name !== undefined && account.name !== null && !boundedText(account.name, 120)) throw new Error('SNAPSHOT_ACCOUNT_INVALID')
   if (!account || !boundedText(account.broker, 80) || !boundedText(account.server, 100) || !boundedText(account.login, 40)
     || !['DEMO', 'LIVE'].includes(String(account.environment)) || typeof account.currency !== 'string' || !/^[A-Z]{3}$/.test(account.currency)
     || !boundedNumber(account.balance, 0) || !boundedNumber(account.equity, 0)
@@ -77,6 +79,7 @@ export function normalizeSnapshot(input: unknown, now: Date): BrokerSnapshot {
   return {
     observedAt,
     account: {
+      name: typeof account.name === 'string' ? account.name : null,
       broker: account.broker,
       server: account.server,
       login: account.login,

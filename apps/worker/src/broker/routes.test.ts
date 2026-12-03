@@ -27,6 +27,8 @@ class SqliteD1 {
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0016_broker_demo_strategies.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0017_broker_research_selections.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0018_broker_live_controls.sql', import.meta.url), 'utf8'))
+    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0019_broker_account_name.sql', import.meta.url), 'utf8'))
+    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0020_live_risk_amount.sql', import.meta.url), 'utf8'))
   }
 
   prepare(sql: string) {
@@ -55,7 +57,7 @@ function setup(ai: Record<string, string> = {}) {
 
 const snapshot = () => ({
   observedAt: new Date().toISOString(),
-  account: { broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '12345', environment: 'DEMO', currency: 'USD', balance: 10000, equity: 9998, marginUsed: 120, marginFree: 9878, floatingProfit: -2 },
+  account: { name: 'Jane Trader', broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '12345', environment: 'DEMO', currency: 'USD', balance: 10000, equity: 9998, marginUsed: 120, marginFree: 9878, floatingProfit: -2 },
   positions: [{ ticket: '42', symbol: 'EURUSD', side: 'BUY', volume: 0.1, priceOpen: 1.1, priceCurrent: 1.101, profit: 8, stop: 1.09, target: 1.12 }],
 })
 
@@ -87,6 +89,10 @@ describe('connector pairing and snapshots', () => {
     expect(initial.readiness.reasons).toContain('Verified DEMO fill and LIVE broker readiness are pending.')
     expect((await request(basePath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ maxRiskBps: 51, maxDailyLossBps: 200, maxDrawdownBps: 1000 }) })).status).toBe(400)
     expect((await request(basePath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ maxRiskBps: 10, maxDailyLossBps: 100, maxDrawdownBps: 500 }) })).status).toBe(200)
+    const amountPath = `/api/broker/accounts/${live.accountId}/live-risk-amount`
+    expect((await request(amountPath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ amount: '100.00' }) })).status).toBe(400)
+    expect((await request(amountPath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ amount: '9.99' }) })).status).toBe(200)
+    expect((await request(amountPath, { headers: ownerHeaders })).status).toBe(404)
     expect((await request(`${basePath}/enable`, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '67890' }) })).status).toBe(409)
 
     const demo = await pairedAccount('DEMO', '12345')
@@ -208,7 +214,8 @@ describe('connector pairing and snapshots', () => {
     const accounts = await request('/api/broker/accounts', { headers: ownerHeaders })
     expect(accounts.status).toBe(200)
     const accountList = (await accounts.json() as { accounts: Array<{ id: string; balance: number; marginUsed: number; marginFree: number; floatingProfit: number; positions: Array<{ ticket: string }>; stale: boolean }> }).accounts
-    expect(accountList[0]).toMatchObject({ balance: 10000, marginUsed: 120, marginFree: 9878, floatingProfit: -2, positions: [{ ticket: '42' }], stale: false })
+    expect(accountList[0]).toMatchObject({ name: 'Jane Trader', balance: 10000, marginUsed: 120, marginFree: 9878, floatingProfit: -2, positions: [{ ticket: '42' }], stale: false })
+    expect((await request('/api/broker/devices', { headers: ownerHeaders }).then((response) => response.json()) as { devices: Array<{ accountName: string }> }).devices[0].accountName).toBe('Jane Trader')
     const eventsPath = `/api/broker/devices/${deviceId}/events`
     expect((await request(eventsPath, { headers: { cookie: 'session=other' } })).status).toBe(404)
     const events = await request(eventsPath, { headers: ownerHeaders })
@@ -220,6 +227,11 @@ describe('connector pairing and snapshots', () => {
     expect((await answerResponse.json() as { answer: string; mode: string })).toMatchObject({ mode: 'BROKER_READ_ONLY', answer: expect.stringContaining('$10,000.00') })
     const marginResponse = await request(questionPath, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ question: 'What is my free margin?' }) })
     expect((await marginResponse.json() as { answer: string }).answer).toContain('$9,878.00')
+
+    const renamed = snapshot()
+    renamed.account.name = 'Jane New Name'
+    expect((await request('/api/connector/snapshot', { method: 'POST', headers: bearerHeaders, body: JSON.stringify(renamed) })).status).toBe(200)
+    expect((await request('/api/broker/accounts', { headers: ownerHeaders }).then((response) => response.json()) as { accounts: Array<{ name: string }> }).accounts[0].name).toBe('Jane New Name')
 
     const switched = snapshot()
     switched.account.login = '98765'

@@ -4,13 +4,22 @@ import { digestSecret, normalizeSnapshot } from './model'
 const now = new Date('2026-11-18T08:00:30.000Z')
 const valid = () => ({
   observedAt: '2026-11-18T08:00:00.000Z',
-  account: { broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '1234567', environment: 'DEMO', currency: 'USD', balance: 10000, equity: 9988.5, marginUsed: 100, marginFree: 9888.5, floatingProfit: -11.5 },
+  account: { name: 'Jane Trader', broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '1234567', environment: 'DEMO', currency: 'USD', balance: 10000, equity: 9988.5, marginUsed: 100, marginFree: 9888.5, floatingProfit: -11.5 },
   positions: [{ ticket: '84521', symbol: 'EURUSD', side: 'BUY', volume: 0.1, priceOpen: 1.1, priceCurrent: 1.099, profit: -11.5, stop: 1.09, target: 1.12 }],
 })
 
 describe('broker snapshot boundary', () => {
   it('accepts a bounded demo snapshot and preserves account identity', () => {
-    expect(normalizeSnapshot(valid(), now)).toMatchObject({ account: { broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '1234567', environment: 'DEMO' }, positions: [{ ticket: '84521' }] })
+    expect(normalizeSnapshot(valid(), now)).toMatchObject({ account: { name: 'Jane Trader', broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '1234567', environment: 'DEMO' }, positions: [{ ticket: '84521' }] })
+  })
+
+  it('accepts older snapshots without an account name and rejects malformed names', () => {
+    const old = valid()
+    delete (old.account as Partial<typeof old.account>).name
+    expect(normalizeSnapshot(old, now).account.name).toBeNull()
+    const malformed = valid()
+    malformed.account.name = 'x'.repeat(121)
+    expect(() => normalizeSnapshot(malformed, now)).toThrow('SNAPSHOT_ACCOUNT_INVALID')
   })
 
   it('rejects a snapshot with stale or future observation time', () => {

@@ -64,7 +64,7 @@ def open_website_and_mt5(website_url: str, mt5_path: str, launch_mt5, open_websi
 def account_connection_message(account: dict) -> tuple[str, str]:
     environment = account["environment"]
     status = f"{environment} account connected · read only"
-    identity = f"{account['broker']} / {account['server']} / {account['login']} ({account['currency']})"
+    identity = f"{account['name']} · {account['broker']} / {account['server']} / {account['login']} ({account['currency']})" if account.get("name") else f"{account['broker']} / {account['server']} / {account['login']} ({account['currency']})"
     purpose = "DEMO bot requires separate session arming." if environment == "DEMO" else "LIVE automatic trading is disabled in this build."
     return status, f"MT5 key authenticated for {identity}. {purpose}"
 
@@ -87,7 +87,7 @@ class ConnectorApp(tk.Tk):
         self.message = tk.StringVar(value="Pair this device from the signed-in website, then sync a read-only MT5 snapshot.")
         self.sync_enabled = bool(self.config_data.get("auto_sync_enabled", False))
         self.sync_busy = False
-        self.sync_results: queue.Queue[tuple[bool, str, str, str]] = queue.Queue()
+        self.sync_results: queue.Queue[tuple[bool, str, str, str, str]] = queue.Queue()
         self.test_busy = False
         self.test_results: queue.Queue[tuple[bool, str, str, str, str]] = queue.Queue()
         self.demo_results: queue.Queue[tuple[bool, str]] = queue.Queue()
@@ -203,6 +203,8 @@ class ConnectorApp(tk.Tk):
 
                 diagnostics, snapshot = asyncio.run(check())
                 status, detail = account_connection_message(snapshot["account"])
+                if snapshot["account"]["name"]:
+                    status = f"{snapshot['account']['name']} · {status}"
                 tools = ', '.join(diagnostics.allowed_read_only_tools) or 'none'
                 self.test_results.put((True, status, f"{detail}\nRead-only tools: {tools}", snapshot["account"]["environment"], account_binding(snapshot["account"])))
             except Exception as error:  # bounded diagnostic; never include the key
@@ -276,17 +278,19 @@ class ConnectorApp(tk.Tk):
                     raise ValueError("MT5 MCP key and paired device credential are both required")
                 cloud = CloudClient(website)
                 binding = ""
+                account_name = ""
 
                 async def read_with_binding(url: str, key: str) -> dict:
-                    nonlocal binding
+                    nonlocal binding, account_name
                     snapshot = await read_broker_snapshot(url, key)
                     binding = account_binding(snapshot["account"])
+                    account_name = snapshot["account"]["name"] or ""
                     return snapshot
 
                 result = asyncio.run(sync_read_only(cloud, read_with_binding, endpoint, mcp_key, device_token))
-                self.sync_results.put((True, str(result["observedAt"]), str(result["environment"]), binding))
+                self.sync_results.put((True, str(result["observedAt"]), str(result["environment"]), binding, account_name))
             except Exception as error:
-                self.sync_results.put((False, f"{type(error).__name__}: {str(error)[:200]}", "", ""))
+                self.sync_results.put((False, f"{type(error).__name__}: {str(error)[:200]}", "", "", ""))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -323,14 +327,14 @@ class ConnectorApp(tk.Tk):
             self.status.set(status)
             self.message.set(detail)
         try:
-            success, detail, environment, binding = self.sync_results.get_nowait()
+            success, detail, environment, binding, account_name = self.sync_results.get_nowait()
         except queue.Empty:
             pass
         else:
             self.sync_busy = False
             self._set_connected_environment(environment if success else None, binding if success else None)
-            self.status.set(f"{environment} account matched to website · read only" if success else "Snapshot sync failed; retry available")
-            self.message.set(f"Exact paired {environment} account matched at {detail}. No order tool was called. {'DEMO bot requires separate arming.' if environment == 'DEMO' else 'LIVE automatic trading is disabled in this build.'}" if success else detail)
+            self.status.set(f"{account_name} · {environment} account matched to website · read only" if success and account_name else f"{environment} account matched to website · read only" if success else "Snapshot sync failed; retry available")
+            self.message.set(f"{account_name or 'MT5 account name unavailable'} · {binding.replace('|', ' / ')}. Exact paired {environment} account matched at {detail}. No order tool was called. {'DEMO bot requires separate arming.' if environment == 'DEMO' else 'LIVE automatic trading is disabled in this build.'}" if success else detail)
         try:
             success, detail = self.demo_results.get_nowait()
         except queue.Empty:

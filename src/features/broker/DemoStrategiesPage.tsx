@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { Bot, Check, ShieldCheck, Sparkles } from 'lucide-react'
 import { rankStrategies, strategyCatalog, timeframeFit, type ChartInterval } from './strategyCatalog'
 import { ResearchSelectionFlow } from './ResearchSelectionFlow'
+import { LiveRiskPage } from './LiveRiskPage'
 import './broker.css'
 
 type Config = { type: 'sweep_fvg_v1'; symbol: 'EURUSD'; sweepLookback: number; displacementAtr: number; minGapAtr: number; rewardRisk: number }
-type Account = { id: string; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE'; observedAt: string | null; stale: boolean }
+type Account = { id: string; name: string | null; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE'; observedAt: string | null; stale: boolean }
 type Strategy = { id: string; name: string; config: Config; active: boolean; updatedAt: number }
 const initial: Config = { type: 'sweep_fvg_v1', symbol: 'EURUSD', sweepLookback: 8, displacementAtr: 1.2, minGapAtr: 0.1, rewardRisk: 2 }
 type ResearchReport = { strategy_id: string; timeframe: string; mode: 'SIMULATED'; summary: { signals: number; eligible_sessions: number; simulated_options_trades: number; win_rate: number | null; win_rate_sample_size: number } }
@@ -19,6 +20,7 @@ async function json<T>(response: Response): Promise<T> {
 export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrategyChange }: { selectedResearchStrategy?: string; onResearchStrategyChange?: (id: string) => void } = {}) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [accountId, setAccountId] = useState('')
+  const [tradingAccountId, setTradingAccountId] = useState('')
   const [strategies, setStrategies] = useState<Strategy[]>([])
   const [name, setName] = useState('EURUSD sweep and FVG')
   const [config, setConfig] = useState<Config>(initial)
@@ -48,6 +50,7 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
       const demos = result.accounts.filter((account) => account.environment === 'DEMO')
       setAccounts(result.accounts)
       setAccountId(demos[0]?.id ?? '')
+      setTradingAccountId(demos[0]?.id ?? result.accounts[0]?.id ?? '')
     }).catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : 'Accounts unavailable.') }).finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [])
@@ -67,6 +70,7 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
   const update = (key: keyof Config, value: string) => setConfig((previous) => ({ ...previous, [key]: Number(value) }))
   const demoAccounts = accounts.filter((account) => account.environment === 'DEMO')
   const liveAccounts = accounts.filter((account) => account.environment === 'LIVE')
+  const tradingAccount = accounts.find((account) => account.id === tradingAccountId)
   const rankedCatalog = rankStrategies(strategyCatalog, chartInterval, catalogSort).filter((strategy) => !compatibleOnly || timeframeFit(strategy, chartInterval) !== 'Unavailable')
   const chosen = strategyCatalog.find((strategy) => strategy.backtestId === researchStrategy)
   const matchedReport = researchReport?.strategy_id === researchStrategy && researchReport.timeframe === chartInterval ? researchReport : null
@@ -97,7 +101,8 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
   return <section className="broker-page strategy-page" aria-labelledby="strategy-title">
     <div className="page-intro page-intro--simple broker-intro"><div><div className="overline"><span className="overline-line" />STRATEGY REVIEW</div><h1 id="strategy-title">Bots &amp; Strategies<span className="title-period">.</span></h1><p className="page-subtitle">Review a strategy for a paired DEMO account, test historical options data, or save a EURUSD draft.</p></div></div>
     <div className="broker-state-note" role="note"><ShieldCheck size={19} /><span>MT5 snapshot sync is read only. Selecting a draft does not place an order. Arm the Windows connector for guarded EURUSD DEMO entries. Listed-options trades remain simulated. Live entries remain disabled.</span></div>
-    <ResearchSelectionFlow accounts={demoAccounts} accountId={accountId} onAccountChange={setAccountId} pendingStrategyId={pendingResearchStrategyId} onDismiss={() => setPendingResearchStrategyId(null)} />
+    {accounts.length > 0 && <label className="strategy-account">Trading account<select value={tradingAccountId} onChange={(event) => { const selected = accounts.find((item) => item.id === event.target.value); setTradingAccountId(event.target.value); if (selected?.environment === 'DEMO') setAccountId(selected.id) }}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.environment} · {account.name ? `${account.name} · ` : ''}{account.broker} · {account.server} · {account.login}</option>)}</select></label>}
+    {tradingAccount?.environment !== 'LIVE' && <ResearchSelectionFlow accounts={demoAccounts} accountId={accountId} onAccountChange={(id) => { setAccountId(id); setTradingAccountId(id) }} pendingStrategyId={pendingResearchStrategyId} onDismiss={() => setPendingResearchStrategyId(null)} />}
     <section className="panel strategy-catalog" aria-labelledby="strategy-library-title">
       <div className="broker-panel-heading"><div><span className="eyebrow">RULE DEFINITIONS</span><h2 id="strategy-library-title">Strategy library</h2></div><span className="broker-count">{strategyCatalog.length}</span></div>
       <p>Choose a research setup to review for a DEMO account or test it with historical options CSV files. Stored EURUSD DEMO drafts remain separate; neither action places an order.</p>
@@ -131,9 +136,9 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
     </section>
     {error && <p className="broker-error" role="alert">{error}</p>}
     {notice && <p className="strategy-notice" role="status"><Check size={18} />{notice}</p>}
-    {liveAccounts.length > 0 && <article className="panel broker-panel" aria-label="Live account readiness"><div className="broker-panel-heading"><div><span className="eyebrow">LIVE ACCOUNT STATUS</span><h2>Live accounts are read only</h2></div><ShieldCheck size={22} aria-hidden="true" /></div><p>These accounts can sync snapshots. Automatic live orders are unavailable until the demo order flow and each live account's broker settings pass validation.</p><ul className="broker-device-list">{liveAccounts.map((account) => <li key={account.id}><div><strong>{account.broker} · {account.server}</strong><span>LIVE · Login {account.login}</span><small>{account.observedAt ? `${account.stale ? 'Stale snapshot' : 'Last snapshot'} · ${new Date(account.observedAt).toLocaleString()}` : 'Waiting for a snapshot'}</small></div></li>)}</ul></article>}
-    {loading ? <p>Loading paired accounts…</p> : demoAccounts.length === 0 ? <article className="panel broker-panel"><h2>Pair a DEMO account first</h2><p>Open Accounts, pair the Windows connector, and sync an MT5 DEMO snapshot. Your strategy will then be bound to that account.</p></article> : <>
-      <label className="strategy-account">DEMO account<select value={accountId} onChange={(event) => setAccountId(event.target.value)}>{demoAccounts.map((account) => <option key={account.id} value={account.id}>{account.broker} · {account.server} · {account.login}</option>)}</select></label>
+    {liveAccounts.length > 0 && <article className="panel broker-panel" aria-label="Live account readiness"><div className="broker-panel-heading"><div><span className="eyebrow">LIVE ACCOUNT STATUS</span><h2>Live accounts are read only</h2></div><ShieldCheck size={22} aria-hidden="true" /></div><p>These accounts can sync snapshots. Automatic live orders are unavailable until the demo order flow and each live account's broker settings pass validation.</p><ul className="broker-device-list">{liveAccounts.map((account) => <li key={account.id}><div><strong>{account.name || `${account.broker} · ${account.server}`}</strong><span>{account.broker} · {account.server} · LIVE · Login {account.login}</span><small>{account.observedAt ? `${account.stale ? 'Stale snapshot' : 'Last snapshot'} · ${new Date(account.observedAt).toLocaleString()}` : 'Waiting for a snapshot'}</small></div></li>)}</ul></article>}
+    {tradingAccount?.environment === 'LIVE' ? <LiveRiskPage selectedAccountId={tradingAccount.id} /> : loading ? <p>Loading paired accounts…</p> : demoAccounts.length === 0 ? <article className="panel broker-panel"><h2>Pair a DEMO account first</h2><p>Open Accounts, pair the Windows connector, and sync an MT5 DEMO snapshot. Your strategy will then be bound to that account.</p></article> : <>
+      <label className="strategy-account">DEMO account<select value={accountId} onChange={(event) => { setAccountId(event.target.value); setTradingAccountId(event.target.value) }}>{demoAccounts.map((account) => <option key={account.id} value={account.id}>{account.name ? `${account.name} · ` : ''}{account.broker} · {account.server} · {account.login}</option>)}</select></label>
       <div className="strategy-grid">
         <div className="panel strategy-ai"><div className="broker-panel-heading"><div><span className="eyebrow">AI ASSISTED DRAFT</span><h2>Describe your setup</h2></div><Sparkles size={22} aria-hidden="true" /></div><p>Describe how selective you want the EURUSD sweep and FVG setup to be. AI can suggest settings for this template; it cannot add new indicators or trade directly.</p><label htmlFor="strategy-description">Your strategy idea</label><textarea id="strategy-description" value={description} onChange={(event) => setDescription(event.target.value)} minLength={20} maxLength={1000} rows={4} placeholder="For EURUSD demo, use a stronger displacement candle and a wider fair value gap, with a 2:1 target." /><button type="button" className="pill-button pill-button--secondary" disabled={busy || description.trim().length < 20} onClick={() => void act(async () => { const draft = await json<{ name: string; config: Config; explanation: string; provider: string }>(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/draft`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ description }) })); setName(draft.name); setConfig(draft.config); setDraftExplanation(draft.explanation); setNotice('AI draft loaded into the editor. Review it, save it, then select it for the DEMO bot.') })}>{busy ? 'Drafting…' : 'Draft with AI'}</button>{draftExplanation && <p className="strategy-ai-explanation">{draftExplanation}</p>}</div>
         <form className="panel strategy-editor" onSubmit={(event) => { event.preventDefault(); void act(async () => {

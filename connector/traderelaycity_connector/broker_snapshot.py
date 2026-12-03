@@ -55,6 +55,8 @@ def normalize_mt5_snapshot(info: dict, open_trades: dict, observed_at: datetime 
     broker = _identity(account.get("broker"), "broker", 80)
     server = _identity(account.get("server"), "server", 100)
     login = _identity(account.get("login"), "login", 40)
+    reported_name = account.get("name") or account.get("account_name")
+    name = _identity(reported_name.strip(), "account name", 120) if isinstance(reported_name, str) and reported_name.strip() else None
     if login == "0":
         raise SnapshotError("MT5 account login is unavailable")
     currency = _identity(account.get("currency"), "currency", 3)
@@ -98,7 +100,7 @@ def normalize_mt5_snapshot(info: dict, open_trades: dict, observed_at: datetime 
     return {
         "observedAt": timestamp.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "account": {
-            "broker": broker, "server": server, "login": login,
+            "name": name, "broker": broker, "server": server, "login": login,
             "environment": "DEMO" if account_type == "demo" else "LIVE",
             "currency": currency,
             "balance": _number(account.get("balance"), "balance", 0),

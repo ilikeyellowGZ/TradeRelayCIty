@@ -19,7 +19,8 @@ it('shows a paired LIVE account as read only without DEMO strategy controls', as
   expect(screen.getByText(/LIVE · Login 12345/)).toBeTruthy()
   expect(screen.getByText(/Automatic live orders are unavailable/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Save strategy draft' })).toBeNull()
-  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock).toHaveBeenCalledWith('/api/broker/accounts', { cache: 'no-store' })
+  expect(screen.getByRole('combobox', { name: 'Trading account' })).toBeTruthy()
 })
 
 it('explains that selected DEMO drafts require connector arming for orders', async () => {

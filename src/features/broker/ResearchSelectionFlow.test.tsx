@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ResearchSelectionFlow } from './ResearchSelectionFlow'
 
-const account = { id: 'demo-1', broker: 'FxPro', server: 'MT5 Demo', login: '12345', environment: 'DEMO' as const }
+const account = { id: 'demo-1', name: 'Jane Trader', broker: 'FxPro', server: 'MT5 Demo', login: '12345', environment: 'DEMO' as const }
 const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
 
@@ -29,6 +29,7 @@ it('explains a strategy and account before confirmation, then shows and closes t
   const dialog = await screen.findByRole('dialog')
   expect(dialog.textContent).toContain('Breakout')
   expect(dialog.textContent).toContain('FxPro')
+  expect(dialog.textContent).toContain('Jane Trader')
   expect(dialog.textContent).toContain('MT5 Demo')
   expect(dialog.textContent).toContain('12345')
   expect(dialog.textContent).toContain('Signal')
@@ -42,6 +43,7 @@ it('explains a strategy and account before confirmation, then shows and closes t
   expect(await screen.findByText('Selected for review · orders disabled')).toBeTruthy()
   const card = screen.getByRole('region', { name: 'Selected research strategy' })
   expect(card.textContent).toContain('FxPro')
+  expect(card.textContent).toContain('Jane Trader')
   expect(card.textContent).toContain('MT5 Demo')
   expect(card.textContent).toContain('12345')
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)

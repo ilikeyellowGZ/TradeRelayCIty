@@ -54,6 +54,7 @@ class RiskLimits:
     entries_enabled: bool = False
     allowed_symbols: tuple[str, ...] = ("EURUSD",)
     maximum_risk_per_trade_fraction: Decimal = D("0.005")
+    maximum_risk_amount: Decimal | None = None
     maximum_total_risk_fraction: Decimal = D("0.02")
     maximum_daily_loss_fraction: Decimal = D("0.02")
     maximum_drawdown_fraction: Decimal = D("0.10")
@@ -114,6 +115,7 @@ def evaluate_candidate(candidate: Candidate, account: AccountRisk, contract: Con
     if candidate.expected_slippage < 0 or candidate.expected_slippage > limits.maximum_expected_slippage: reasons.append("expected slippage exceeds the configured limit")
     if account.equity <= 0 or account.day_start_equity <= 0 or account.peak_equity <= 0: reasons.append("equity baseline is missing or invalid")
     if account.open_risk < 0 or account.pending_risk < 0: reasons.append("open or pending risk is invalid")
+    if limits.maximum_risk_amount is not None and limits.maximum_risk_amount <= 0: reasons.append("maximum risk amount must be positive")
     if account.equity > 0 and account.day_start_equity > 0 and (account.day_start_equity - account.equity) / account.day_start_equity >= limits.maximum_daily_loss_fraction:
         reasons.append("daily equity loss limit reached")
     if account.equity > 0 and account.peak_equity > 0 and (account.peak_equity - account.equity) / account.peak_equity >= limits.maximum_drawdown_fraction:
@@ -136,6 +138,8 @@ def evaluate_candidate(candidate: Candidate, account: AccountRisk, contract: Con
     if risk_per_lot <= 0:
         return RiskDecision(False, None, None, ("computed risk per lot is invalid",))
     per_trade_budget = account.equity * limits.maximum_risk_per_trade_fraction
+    if limits.maximum_risk_amount is not None:
+        per_trade_budget = min(per_trade_budget, limits.maximum_risk_amount)
     total_budget = max(D("0"), account.equity * limits.maximum_total_risk_fraction - account.open_risk - account.pending_risk)
     margin_volume = candidate.available_margin / contract.margin_per_lot if contract.margin_per_lot > 0 else candidate.requested_volume
     raw_volume = min(candidate.requested_volume, limits.maximum_volume, contract.volume_max, per_trade_budget / risk_per_lot, total_budget / risk_per_lot, margin_volume)
