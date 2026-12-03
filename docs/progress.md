@@ -1,6 +1,13 @@
 ﻿# TradeRelayCity progress
 
-Updated: 2026-11-09
+Updated: 2026-12-03
+
+## 2026-12-03 LIVE readiness and DEMO broker check
+
+- Added owner-scoped LIVE Risk Settings, conservative per-account limits, explicit enable/pause/disable policy routes, and a device-bound read-only policy endpoint. A missing policy is disabled and paused; activation requires a recent exact LIVE snapshot and independently recorded DEMO and broker validation. The connector has no LIVE order submission path.
+- Migrations 0017 and 0018 applied to staging. Deployed Worker version `7ad00756-f39d-4a7d-a11d-4ab455be67eb` to the existing website with the `traderelaycity-staging` D1 binding. Remote health returned 200 with `BROKER_READ_ONLY` and `isLive=false`; the Windows EXE download returned 200; an unauthenticated LIVE policy request returned 401. Staging has zero LIVE policies and zero validation records.
+- All 134 TypeScript and 77 Python tests passed, and the production build passed. The Risk Settings page was visually checked at 375, 768, and 1280 pixels with synthetic data.
+- An armed DEMO cycle returned `HOLD` before order submission because no DEMO strategy was active. With the owner's explicit approval, the four existing USDJPY BUY positions on the connected FxPro DEMO account were closed. Each close returned MT5 completed status, its position disappeared, and its order and deal were found in broker history; zero positions remained. Broker history also showed four entries on 2026-12-03, so the one-entry-per-UTC-day rule blocks another entry that day. No EURUSD DEMO fill or protective stop has been verified, and LIVE execution remains disabled.
 
 ## Implemented
 
