@@ -29,6 +29,7 @@ class SqliteD1 {
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0018_broker_live_controls.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0019_broker_account_name.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0020_live_risk_amount.sql', import.meta.url), 'utf8'))
+    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0021_activity_events.sql', import.meta.url), 'utf8'))
   }
 
   prepare(sql: string) {
@@ -62,6 +63,36 @@ const snapshot = () => ({
 })
 
 describe('connector pairing and snapshots', () => {
+  it('lists recorded events by owner, paginates, and marks only seen events read', async () => {
+    const { db, request, ownerHeaders } = setup()
+    const path = '/api/broker/notifications'
+    expect((await request(path)).status).toBe(401)
+    expect((await request(path, { headers: ownerHeaders })).status).toBe(200)
+    const codeResponse = await request('/api/broker/pairing-codes', { method: 'POST', headers: ownerHeaders, body: '{}' })
+    const { code } = await codeResponse.json() as { code: string }
+    const pair = await request('/api/connector/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Owner PC' }) })
+    const { token } = await pair.json() as { token: string }
+    await request('/api/connector/snapshot', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(snapshot()) })
+    const first = await request(`${path}?limit=2`, { headers: ownerHeaders }).then((response) => response.json()) as { events: Array<{ id: number; kind: string; title: string }>; nextCursor: number | null; unreadCount: number; latestId: number }
+    expect(first.events).toHaveLength(2)
+    expect(first.events[0].id).toBeGreaterThan(first.events[1].id)
+    expect(first.nextCursor).toBe(first.events[1].id)
+    expect(first.unreadCount).toBeGreaterThanOrEqual(3)
+    const older = await request(`${path}?limit=2&before=${first.nextCursor}`, { headers: ownerHeaders }).then((response) => response.json()) as { events: Array<{ id: number }> }
+    expect(older.events.length).toBeGreaterThan(0)
+    expect(older.events.every((event) => event.id < first.nextCursor!)).toBe(true)
+    expect((await request(`${path}/read`, { method: 'POST', headers: { ...ownerHeaders, origin: 'https://wrong.example' }, body: JSON.stringify({ throughId: first.latestId }) })).status).toBe(403)
+    expect((await request(`${path}/read`, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ throughId: first.latestId + 100 }) })).status).toBe(400)
+    expect((await request(`${path}/read`, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ throughId: first.latestId }) })).status).toBe(200)
+    expect((await request(path, { headers: ownerHeaders }).then((response) => response.json()) as { unreadCount: number }).unreadCount).toBe(0)
+    db.sqlite.prepare("INSERT INTO connector_status_events(device_id,owner_id,state,recorded_at) SELECT id,owner_id,'MCP_OFFLINE',? FROM connector_devices WHERE owner_id='owner-a'").run(Date.now())
+    const updated = await request(path, { headers: ownerHeaders }).then((response) => response.json()) as { events: Array<{ title: string }>; unreadCount: number }
+    expect(updated.events[0].title).toMatch(/offline/i)
+    expect(updated.unreadCount).toBe(1)
+    expect((await request(path, { headers: { cookie: 'session=other' } }).then((response) => response.json()) as { events: unknown[]; unreadCount: number }).events).toEqual([])
+    expect((await request(path, { headers: { cookie: 'session=other' } }).then((response) => response.json()) as { unreadCount: number }).unreadCount).toBe(0)
+  })
+
   it('keeps LIVE policy owner-scoped, paused by default, and bound to one connector', async () => {
     const { db, request, ownerHeaders } = setup()
     async function pairedAccount(environment: 'DEMO' | 'LIVE', login: string) {
