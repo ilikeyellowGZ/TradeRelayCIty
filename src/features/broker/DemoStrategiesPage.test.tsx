@@ -23,6 +23,28 @@ it('shows a paired LIVE account as read only without DEMO strategy controls', as
   expect(screen.getByRole('combobox', { name: 'Trading account' })).toBeTruthy()
 })
 
+it('switches the Trading workspace between a paired DEMO and LIVE account', async () => {
+  const demo = { id: 'demo-1', name: 'Practice', broker: 'FxPro', server: 'Demo', login: '111', environment: 'DEMO', observedAt: '2026-12-03T10:00:00.000Z', stale: false }
+  const live = { id: 'live-1', name: 'Funded', broker: 'FxPro', server: 'Live', login: '222', environment: 'LIVE', currency: 'USD', equity: 10000, observedAt: '2026-12-03T10:00:00.000Z', stale: false }
+  fetchMock.mockImplementation(async (url: string) => ({
+    ok: true,
+    json: async () => url === '/api/broker/accounts' ? { accounts: [demo, live] } : url.endsWith('/live-controls') ? {
+      account: live,
+      controls: { enabled: false, paused: true, maxRiskBps: 50, maxDailyLossBps: 200, maxDrawdownBps: 1000, maxRiskAmountCents: null },
+      readiness: { ready: false, entryEnabled: false, reasons: ['Broker validation pending.'] },
+    } : url.endsWith('/research-selection') ? { selection: null } : { strategies: [] },
+  }))
+  render(<DemoStrategiesPage />)
+  expect(await screen.findByRole('heading', { name: 'Saved strategies' })).toBeTruthy()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Trading account' }), { target: { value: live.id } })
+  expect(await screen.findByRole('heading', { name: 'Maximum loss per trade' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Saved strategies' })).toBeNull()
+  expect((screen.getAllByRole('button', { name: 'Review on account' })[0] as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.change(screen.getByRole('combobox', { name: 'Trading account' }), { target: { value: demo.id } })
+  expect(await screen.findByRole('heading', { name: 'Saved strategies' })).toBeTruthy()
+  expect((screen.getAllByRole('button', { name: 'Review on account' })[0] as HTMLButtonElement).disabled).toBe(false)
+})
+
 it('explains that selected DEMO drafts require connector arming for orders', async () => {
   fetchMock.mockImplementation(async (url: string) => ({
     ok: true,

@@ -8,7 +8,8 @@ from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 
-from traderelaycity_connector.demo_bot import DemoBotBlocked, McpDemoBroker, _bars, _quote_utc, run_demo_cycle
+from traderelaycity_connector.demo_bot import DemoBotBlocked, McpDemoBroker, _bars, _quote_utc, bot_error_detail, run_demo_cycle
+from traderelaycity_connector.cloud_client import CloudClientError
 from traderelaycity_connector.demo_execution import DemoCommand, ReconciliationEvidence
 from traderelaycity_connector.journal import Journal
 from traderelaycity_connector.risk import AccountRisk, Candidate, ContractSpec
@@ -60,6 +61,10 @@ class FakeMcpBroker(McpDemoBroker):
 
 
 class DemoBotTests(unittest.TestCase):
+    def test_wrapped_revoked_pairing_has_actionable_error(self):
+        error = ExceptionGroup("MCP cleanup", [CloudClientError("Connector API rejected request (HTTP 401)")])
+        self.assertIn("Re-pair", bot_error_detail(error))
+
     def test_connector_rejects_order_tool_before_mcp_call(self):
         broker = McpDemoBroker("http://127.0.0.1:22346/mcp", "test-only")
         broker.tools = {"trade_send_market_order": {}}
@@ -132,6 +137,20 @@ class DemoBotTests(unittest.TestCase):
         self.assertIsNotNone(evidence)
         self.assertEqual(evidence.filled_volume, D("0.01"))
         self.assertFalse(evidence.stop_protected)
+
+    def test_reconciliation_requires_exact_position_stop_evidence(self):
+        command = DemoCommand("command-stop", "key-stop", "FxPro|FxPro-Demo|123",
+                              datetime.now(timezone.utc) + timedelta(minutes=1), "ai-1", "EURUSD",
+                              "BUY", D("0.01"), D("1.095"), D("1.11"))
+        self.broker.history = {
+            "orders": [{"order_id": 101, "comment": command.comment, "state": "filled"}],
+            "deals": [{"order_id": 101, "position_id": 42, "volume": 0.01}],
+        }
+        with patch("traderelaycity_connector.demo_bot.verify_position_stop", return_value=True) as verifier:
+            evidence = asyncio.run(self.broker.reconcile(command))
+        self.assertTrue(evidence.stop_protected)
+        verifier.assert_called_once()
+        self.assertEqual(verifier.call_args.args[1], {"42"})
 
     def test_only_closed_fresh_bars_are_used(self):
         now = datetime.now(timezone.utc).replace(second=0, microsecond=0)

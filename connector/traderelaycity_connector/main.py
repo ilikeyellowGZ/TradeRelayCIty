@@ -16,7 +16,7 @@ from .mcp_adapter import inspect_mt5
 from .broker_snapshot import read_broker_snapshot
 from .cloud_client import CloudClient, validate_website_url
 from .connector_flow import DEVICE_CREDENTIAL, pair_device, sign_out_device, sync_read_only
-from .demo_bot import run_demo_cycle
+from .demo_bot import bot_error_detail, run_demo_cycle
 from .journal import Journal
 from .instance_lock import InstanceAlreadyRunning, SingleInstanceLock
 from .secure_store import CredentialStoreError, delete_secret, read_secret, store_secret
@@ -377,7 +377,7 @@ class ConnectorApp(tk.Tk):
                 outcome = asyncio.run(run_demo_cycle(CloudClient(website, timeout=30), token, endpoint, key, journal, armed))
                 self.demo_results.put((True, f"{outcome.status.upper()}: {outcome.reason or 'Broker reconciliation recorded the outcome.'}"))
             except Exception as error:
-                self.demo_results.put((False, f"{type(error).__name__}: {str(error)[:220]}"))
+                self.demo_results.put((False, bot_error_detail(error)))
             finally:
                 if journal is not None:
                     journal.close()

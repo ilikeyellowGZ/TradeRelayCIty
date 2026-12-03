@@ -441,7 +441,7 @@ function App() {
           </> : active === 'Bots & Strategies' || active === 'Backtests' ? <>
             <DemoStrategiesPage selectedResearchStrategy={researchStrategy} onResearchStrategyChange={(id) => setResearchStrategy(id as ResearchStrategyId)} />
             <OptionsResearchPage selectedStrategy={researchStrategy} onStrategyChange={setResearchStrategy} />
-            <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>SIMULATED OPTIONS RESEARCH <i /> BROKER ORDERS DISABLED</span><span>Built for clarity.</span></footer>
+            <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>SIMULATED OPTIONS RESEARCH <i /> LIVE ORDERS DISABLED</span><span>Built for clarity.</span></footer>
           </> : active === 'Trade History' ? <>
             {simulationAvailable ? <TradeHistoryPage key={`${userId}:${account?.id ?? 'unavailable'}`} accountId={account?.id ?? ''} accountLabel={account?.label ?? 'Selected account'} currency={account?.balance.currency ?? 'USD'} userId={userId} /> : <SectionPreview active={active} />}
             <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>{simulationAvailable ? 'SIMULATION' : 'MT5 READ ONLY'} <i /> LIVE MODE DISABLED</span><span>Built for clarity.</span></footer>

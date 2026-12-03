@@ -27,7 +27,7 @@ it('shows exact LIVE identity, readiness and bounded limits while activation is 
   expect(screen.getByRole('spinbutton', { name: /Maximum daily loss/ }).getAttribute('max')).toBe('200')
   expect(screen.getByRole('spinbutton', { name: /Maximum drawdown/ }).getAttribute('max')).toBe('1000')
   expect(screen.getByRole('spinbutton', { name: /Maximum loss amount \(USD\)/ })).toBeTruthy()
-  expect((screen.getByRole('button', { name: 'Enable LIVE trading' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Enable LIVE permission' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.queryByRole('button', { name: /place order|submit order/i })).toBeNull()
 })
 
@@ -52,6 +52,6 @@ it('saves limits without enabling and supports pausing an enabled account', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
   expect(await screen.findByText(/Limits saved/)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/broker/accounts/live-1/live-controls', expect.objectContaining({ method: 'PUT', body: expect.stringContaining('"maxRiskBps":25') }))
-  fireEvent.click(screen.getByRole('button', { name: 'Pause LIVE trading' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Pause LIVE permission' }))
   expect(fetchMock).toHaveBeenCalledWith('/api/broker/accounts/live-1/live-controls/pause', expect.objectContaining({ method: 'POST' }))
 })

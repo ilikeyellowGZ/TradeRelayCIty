@@ -73,6 +73,28 @@ class RiskDecision:
     reasons: tuple[str, ...]
 
 
+def live_limits_from_policy(policy: dict) -> RiskLimits:
+    """Convert a fresh, account-bound server policy into local risk ceilings."""
+    controls = policy.get("controls") if isinstance(policy, dict) else None
+    readiness = policy.get("readiness") if isinstance(policy, dict) else None
+    if not isinstance(controls, dict) or not isinstance(readiness, dict) or readiness.get("entryEnabled") is not True or controls.get("enabled") is not True or controls.get("paused") is not False:
+        raise ValueError("LIVE account is not enabled and ready")
+    ceilings = (("maxRiskBps", 50), ("maxDailyLossBps", 200), ("maxDrawdownBps", 1000), ("maxRiskAmountCents", 100_000_000))
+    for name, ceiling in ceilings:
+        value = controls.get(name)
+        if type(value) is not int or not 1 <= value <= ceiling:
+            raise ValueError("LIVE risk policy is invalid")
+    return RiskLimits(
+        entries_enabled=True,
+        maximum_risk_per_trade_fraction=D(controls["maxRiskBps"]) / D(10_000),
+        maximum_risk_amount=D(controls["maxRiskAmountCents"]) / D(100),
+        maximum_daily_loss_fraction=D(controls["maxDailyLossBps"]) / D(10_000),
+        maximum_drawdown_fraction=D(controls["maxDrawdownBps"]) / D(10_000),
+        maximum_positions=1,
+        maximum_entries_per_day=1,
+    )
+
+
 def evaluate_simulated_premium_risk(premium_paid: Decimal, fees: Decimal, quantity: int, account: AccountRisk, limits: RiskLimits, maximum_premium_risk: Decimal) -> RiskDecision:
     """Apply account exposure limits to a fully paid, long options position."""
     reasons: list[str] = []
@@ -101,8 +123,10 @@ def evaluate_candidate(candidate: Candidate, account: AccountRisk, contract: Con
     if any(isinstance(value, Decimal) and not value.is_finite() for source in (candidate, account, contract, limits) for value in vars(source).values()):
         return RiskDecision(False, None, None, ("market, account, contract, and limit values must be finite",))
     if not limits.entries_enabled: reasons.append("new entries are disabled")
-    if account.environment == "LIVE" and not LIVE_ENTRY_EXECUTION_ENABLED: reasons.append("live entry execution is disabled in this build")
-    elif account.environment not in {"DEMO", "SIMULATED"}: reasons.append("unknown account environment")
+    if account.environment not in {"DEMO", "LIVE", "SIMULATED"}: reasons.append("unknown account environment")
+    if account.environment == "LIVE":
+        if not LIVE_ENTRY_EXECUTION_ENABLED: reasons.append("live entry execution is disabled in this build")
+        if limits.maximum_risk_amount is None: reasons.append("LIVE maximum risk amount is missing")
     if not candidate.account_bound: reasons.append("broker account binding is unconfirmed")
     if candidate.symbol != contract.symbol or candidate.symbol not in limits.allowed_symbols: reasons.append("exact broker symbol mapping is missing or not allowed")
     if contract.account_currency != account.currency: reasons.append("contract tick value is not in the account currency")

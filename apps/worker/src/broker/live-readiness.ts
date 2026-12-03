@@ -59,7 +59,7 @@ export function evaluateLiveReadiness(account: LiveAccountState, controls: LiveC
   }
   if (!Number.isSafeInteger(controls.maxRiskAmountCents ?? NaN) || (controls.maxRiskAmountCents ?? 0) < 1) reasons.push('Set a maximum loss amount for this LIVE account.')
   const ready = reasons.length === 0
-  if (!controls.enabled) reasons.push('LIVE trading is not enabled for this account.')
-  if (controls.paused) reasons.push('LIVE trading is paused.')
+  if (!controls.enabled) reasons.push('LIVE permission is not enabled for this account.')
+  if (controls.paused) reasons.push('LIVE permission is paused.')
   return { ready, entryEnabled: ready && controls.enabled && !controls.paused, reasons }
 }

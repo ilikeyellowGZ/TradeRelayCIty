@@ -121,7 +121,9 @@ describe('connector pairing and snapshots', () => {
     expect((await request(basePath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ maxRiskBps: 51, maxDailyLossBps: 200, maxDrawdownBps: 1000 }) })).status).toBe(400)
     expect((await request(basePath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ maxRiskBps: 10, maxDailyLossBps: 100, maxDrawdownBps: 500 }) })).status).toBe(200)
     const amountPath = `/api/broker/accounts/${live.accountId}/live-risk-amount`
+    expect((await request(amountPath, { method: 'PUT', headers: { ...ownerHeaders, cookie: 'session=other' }, body: JSON.stringify({ amount: '1.00' }) })).status).toBe(404)
     expect((await request(amountPath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ amount: '100.00' }) })).status).toBe(400)
+    expect((await request(amountPath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ amount: '0.00' }) })).status).toBe(400)
     expect((await request(amountPath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ amount: '9.99' }) })).status).toBe(200)
     expect((await request(amountPath, { headers: ownerHeaders })).status).toBe(404)
     expect((await request(`${basePath}/enable`, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '67890' }) })).status).toBe(409)
@@ -144,6 +146,7 @@ describe('connector pairing and snapshots', () => {
     expect((await request(`${basePath}/resume`, { method: 'POST', headers: ownerHeaders })).status).toBe(200)
     db.sqlite.prepare('UPDATE broker_snapshots SET observed_at=? WHERE account_id=?').run(new Date(now - 60_000).toISOString(), live.accountId)
     expect((await request(connectorPath, { headers: liveHeaders }).then((response) => response.json()) as { readiness: { entryEnabled: boolean } }).readiness.entryEnabled).toBe(false)
+    expect((await request(amountPath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ amount: '5.00' }) })).status).toBe(409)
     expect((await request(`/api/broker/devices/${live.deviceId}`, { method: 'DELETE', headers: ownerHeaders })).status).toBe(200)
     expect((await request(connectorPath, { headers: liveHeaders })).status).toBe(401)
   })

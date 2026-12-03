@@ -11,11 +11,12 @@ from decimal import Decimal as D
 from pathlib import Path
 
 from .broker_snapshot import _payload, normalize_mt5_snapshot
-from .cloud_client import CloudClient
+from .cloud_client import CloudClient, CloudClientError
 from .demo_execution import DemoCommand, DemoExecutor, ExecutionOutcome, ReconciliationEvidence
 from .journal import Journal
 from .mcp_adapter import validate_local_endpoint
 from .risk import AccountRisk, Candidate, ContractSpec, RiskLimits, evaluate_candidate
+from .stop_verification import verify_position_stop
 from .strategy import Candle, CandidateSignal, StrategyConfig, evaluate_closed_bars
 
 SYMBOL = "EURUSD"
@@ -29,6 +30,21 @@ REQUIRED_TOOLS = frozenset({
 
 class DemoBotBlocked(RuntimeError):
     pass
+
+
+def bot_error_detail(error: BaseException) -> str:
+    """Keep the actionable API error when MCP cleanup wraps it in a task group."""
+    def leaves(item: BaseException):
+        for nested in item.exceptions if isinstance(item, BaseExceptionGroup) else (item,):
+            if isinstance(nested, BaseExceptionGroup):
+                yield from leaves(nested)
+            else:
+                yield nested
+    errors = list(leaves(error))
+    selected = next((item for item in errors if isinstance(item, (CloudClientError, DemoBotBlocked))), errors[0] if errors else error)
+    if isinstance(selected, CloudClientError) and str(selected) == "Connector API rejected request (HTTP 401)":
+        return "Website rejected the paired connector. Re-pair it in Accounts, sync a snapshot, then retry."
+    return str(selected)[:240]
 
 
 def _decimal(value, label: str, positive: bool = False) -> D:
@@ -305,7 +321,9 @@ class McpDemoBroker:
         related = [item for item in deals if isinstance(item, dict) and str(item.get("order_id", item.get("order", ""))) == str(ticket)]
         volume = sum((_decimal(item.get("volume"), "deal volume") for item in related), D(0))
         rejected = str(order.get("state", "")).lower() in ("rejected", "canceled", "cancelled")
-        protected = any(position["symbol"] == command.symbol and position["side"] == command.side and position["stop"] is not None and abs(D(str(position["stop"])) - command.stop) <= D("0.00001") for position in snapshot["positions"])
+        position_ids = {str(item["position_id"]) for item in related if item.get("position_id") not in (None, "", 0)}
+        protected = await asyncio.to_thread(verify_position_stop, snapshot["account"], position_ids,
+                                            command.symbol, command.side, command.stop)
         return ReconciliationEvidence(command.account_binding, 1, volume, rejected, protected)
 
 
@@ -406,7 +424,7 @@ def main() -> int:
                 print(json.dumps({"status": outcome.status, "reason": outcome.reason, "demoArmed": args.arm_demo}))
             except Exception as error:
                 blocked = True
-                print(json.dumps({"status": "blocked", "reason": str(error)[:240], "demoArmed": args.arm_demo}))
+                print(json.dumps({"status": "blocked", "reason": bot_error_detail(error), "demoArmed": args.arm_demo}))
             if not args.watch:
                 break
             time.sleep(900)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 import threading
 import unittest
 from datetime import datetime, timezone
@@ -95,6 +96,26 @@ class BrokerSnapshotTests(unittest.TestCase):
         client._post = lambda *_args: {"accountId": "account-1", "mode": "BROKER_READ_ONLY", "environment": "LIVE", "observedAt": "older"}
         with self.assertRaisesRegex(CloudClientError, "exact account mode"):
             client.upload_snapshot("A" * 43, snapshot)
+
+    def test_live_policy_read_requires_exact_account_and_loss_amount(self):
+        client = CloudClient("https://example.com")
+        class Opener:
+            def __init__(self, body):
+                self.body = body
+                self.request = None
+            def open(self, request, timeout):
+                self.request = request
+                return BytesIO(json.dumps(self.body).encode())
+        valid = {"accountId": "live-1", "controls": {"maxRiskBps": 50, "maxRiskAmountCents": 2500}, "readiness": {"entryEnabled": False}}
+        opener = Opener(valid)
+        client._opener = opener
+        self.assertEqual(client.live_controls("A" * 43, "live-1"), valid)
+        self.assertEqual(opener.request.get_header("Authorization"), "Bearer " + "A" * 43)
+        self.assertIn("accountId=live-1", opener.request.full_url)
+        for body in ({**valid, "accountId": "other"}, {**valid, "controls": {"maxRiskBps": 50}}, {**valid, "controls": {"maxRiskBps": 50, "maxRiskAmountCents": 0}}):
+            client._opener = Opener(body)
+            with self.assertRaisesRegex(CloudClientError, "invalid or lacks"):
+                client.live_controls("A" * 43, "live-1")
 
     def test_pair_and_upload_use_device_bearer_without_browser_cookie(self):
         seen = []

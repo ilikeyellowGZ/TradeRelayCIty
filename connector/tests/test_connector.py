@@ -4,6 +4,7 @@ import asyncio
 import sys
 import threading
 import uuid
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -191,6 +192,26 @@ class RiskEngineTests(unittest.TestCase):
         self.assertLessEqual(result.risk_amount, D("20"))
         self.assertFalse(evaluate_candidate(self.candidate, self.account, self.contract, RiskLimits(entries_enabled=True, maximum_risk_amount=D("0"))).allowed)
 
+    def test_live_policy_converts_money_and_percentage_to_strict_limits(self):
+        from traderelaycity_connector.risk import live_limits_from_policy
+        policy = {"controls": {"enabled": True, "paused": False, "maxRiskBps": 25,
+                               "maxDailyLossBps": 100, "maxDrawdownBps": 500, "maxRiskAmountCents": 1500},
+                  "readiness": {"entryEnabled": True}}
+        limits = live_limits_from_policy(policy)
+        self.assertEqual(limits.maximum_risk_amount, D("15"))
+        self.assertEqual(limits.maximum_risk_per_trade_fraction, D("0.0025"))
+        live_account = AccountRisk("LIVE", "USD", D("10000"), D("10000"), D("10000"), D("0"), D("0"), 0, 0, D("1"))
+        with patch("traderelaycity_connector.risk.LIVE_ENTRY_EXECUTION_ENABLED", True):
+            sized = evaluate_candidate(self.candidate, live_account, self.contract, limits)
+        self.assertTrue(sized.allowed, sized.reasons)
+        self.assertLessEqual(sized.risk_amount, D("15"))
+        for change in ({"controls": {**policy["controls"], "paused": True}},
+                       {"controls": {**policy["controls"], "maxRiskBps": 51}},
+                       {"controls": {**policy["controls"], "maxRiskAmountCents": 0}},
+                       {"readiness": {"entryEnabled": False}}):
+            with self.assertRaises(ValueError):
+                live_limits_from_policy({**policy, **change})
+
     def test_missing_account_currency_conversion_and_stale_data_block(self):
         wrong_currency = ContractSpec("EURUSD", "EUR", D("0.0001"), D("10"), D("0.01"), D("100"), D("0.01"), D("0"), D("0"), D("1000"))
         result = evaluate_candidate(self.candidate, self.account, wrong_currency, self.limits)
@@ -204,6 +225,11 @@ class RiskEngineTests(unittest.TestCase):
         live = evaluate_candidate(self.candidate, live_account, self.contract, self.limits)
         self.assertFalse(live.allowed)
         self.assertIn("live entry execution is disabled in this build", live.reasons)
+        self.assertIn("LIVE maximum risk amount is missing", live.reasons)
+        with patch("traderelaycity_connector.risk.LIVE_ENTRY_EXECUTION_ENABLED", True):
+            still_blocked = evaluate_candidate(self.candidate, live_account, self.contract, self.limits)
+        self.assertFalse(still_blocked.allowed)
+        self.assertIn("LIVE maximum risk amount is missing", still_blocked.reasons)
         loss_account = AccountRisk("DEMO", "USD", D("9700"), D("10000"), D("11000"), D("0"), D("0"), 0, 0, D("1"))
         loss = evaluate_candidate(self.candidate, loss_account, self.contract, self.limits)
         self.assertFalse(loss.allowed)

@@ -77,6 +77,37 @@ class CloudClient:
             raise CloudClientError("Strategy service returned an invalid strategy")
         return data["strategy"]
 
+    def live_controls(self, token: str, account_id: str) -> dict:
+        """Read the effective policy for this device's exact paired LIVE account."""
+        if not token or len(token) != 43 or not account_id or len(account_id) > 100:
+            raise CloudClientError("Paired LIVE account credential is missing")
+        request = Request(self.website_url + "/api/connector/live/controls?accountId=" + quote(account_id, safe=""),
+                          headers={"authorization": f"Bearer {token}", "accept": "application/json", "user-agent": "TradeRelayCity-Connector/0.1"}, method="GET")
+        try:
+            with self._opener.open(request, timeout=self.timeout) as response:
+                raw = response.read(16_385)
+        except HTTPError as error:
+            raise CloudClientError(f"LIVE policy request rejected (HTTP {error.code})") from None
+        except (URLError, TimeoutError) as error:
+            raise CloudClientError("LIVE policy service is unreachable; entry remains blocked") from error
+        if len(raw) > 16_384:
+            raise CloudClientError("LIVE policy response exceeds size limit")
+        try:
+            result = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise CloudClientError("LIVE policy service returned invalid JSON") from error
+        controls = result.get("controls") if isinstance(result, dict) else None
+        readiness = result.get("readiness") if isinstance(result, dict) else None
+        if (not isinstance(result, dict) or result.get("accountId") != account_id
+                or not isinstance(controls, dict) or not isinstance(readiness, dict)
+                or not isinstance(readiness.get("entryEnabled"), bool)
+                or not isinstance(controls.get("maxRiskBps"), int) or isinstance(controls.get("maxRiskBps"), bool)
+                or not 1 <= controls["maxRiskBps"] <= 50
+                or not isinstance(controls.get("maxRiskAmountCents"), int) or isinstance(controls.get("maxRiskAmountCents"), bool)
+                or not 1 <= controls["maxRiskAmountCents"] <= 100_000_000):
+            raise CloudClientError("LIVE policy response is invalid or lacks a risk amount")
+        return result
+
     def pair(self, code: str, name: str) -> str:
         result = self._post("/api/connector/pair", {"code": code, "name": name})
         token, device_id = result.get("token"), result.get("deviceId")
