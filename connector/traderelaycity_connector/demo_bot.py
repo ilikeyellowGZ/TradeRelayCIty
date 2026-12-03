@@ -96,6 +96,7 @@ class McpDemoBroker:
             raise DemoBotBlocked("MT5 MCP key is missing")
         self.endpoint, self.key = endpoint, key
         self._http = self._transport = self._session = None
+        self._send_authorized = False
         self.tools: dict[str, dict] = {}
 
     async def __aenter__(self):
@@ -143,8 +144,8 @@ class McpDemoBroker:
                     await self._http.__aexit__(exc_type, exc, traceback)
 
     async def _call(self, name: str, args: dict) -> dict:
-        if name == "trade_send_market_order":
-            raise DemoBotBlocked("Broker execution is disabled")
+        if name == "trade_send_market_order" and not self._send_authorized:
+            raise DemoBotBlocked("Broker order submission requires an armed DEMO cycle")
         if name not in self.tools:
             raise DemoBotBlocked(f"MT5 {name} is unavailable")
         return _payload(await self._session.call_tool(name, args), name)
@@ -309,8 +310,6 @@ class McpDemoBroker:
 
 
 async def run_demo_cycle(cloud: CloudClient, token: str, endpoint: str, key: str, journal: Journal, arm_demo: bool) -> ExecutionOutcome:
-    # The strategy lab is simulation-only. Keep the connector's runtime boundary read-only.
-    return ExecutionOutcome("hold", "Broker execution is disabled; use the simulated CSV options backtester")
     now = datetime.now(timezone.utc)
     async with McpDemoBroker(endpoint, key) as broker:
         snapshot = await broker.snapshot()
@@ -375,7 +374,13 @@ async def run_demo_cycle(cloud: CloudClient, token: str, endpoint: str, key: str
                               opinion["decisionId"], SYMBOL, signal.direction, volume, D(str(signal.stop)), D(str(signal.target)))
         broker.signal = signal
         broker.approved_decision_id = opinion["decisionId"]
-        return await DemoExecutor(journal, RiskLimits(entries_enabled=True, maximum_positions=1, maximum_entries_per_day=1)).submit(command, broker)
+        if "trade_send_market_order" not in broker.tools:
+            raise DemoBotBlocked("MT5 demo order tool is unavailable")
+        broker._send_authorized = True
+        try:
+            return await DemoExecutor(journal, RiskLimits(entries_enabled=True, maximum_positions=1, maximum_entries_per_day=1)).submit(command, broker)
+        finally:
+            broker._send_authorized = False
 
 
 def main() -> int:

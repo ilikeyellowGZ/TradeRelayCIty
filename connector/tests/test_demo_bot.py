@@ -63,7 +63,7 @@ class DemoBotTests(unittest.TestCase):
     def test_connector_rejects_order_tool_before_mcp_call(self):
         broker = McpDemoBroker("http://127.0.0.1:22346/mcp", "test-only")
         broker.tools = {"trade_send_market_order": {}}
-        with self.assertRaisesRegex(DemoBotBlocked, "execution is disabled"):
+        with self.assertRaisesRegex(DemoBotBlocked, "armed DEMO cycle"):
             asyncio.run(broker._call("trade_send_market_order", {"symbol": "EURUSD"}))
 
     def test_cloud_strategy_is_bounded_and_demo_only(self):
@@ -154,6 +154,7 @@ class DemoBotTests(unittest.TestCase):
                 self.sent = []
                 self.signal = None
                 self.approved_decision_id = None
+                self.tools = {"trade_send_market_order": {}}
 
             async def __aenter__(self):
                 return self
@@ -204,12 +205,12 @@ class DemoBotTests(unittest.TestCase):
             try:
                 with patch("traderelaycity_connector.demo_bot.McpDemoBroker", return_value=broker), patch("traderelaycity_connector.demo_bot.evaluate_closed_bars", return_value=Evaluation(signal, "approved")):
                     args = (Cloud(), "T" * 43, "http://127.0.0.1:22346/mcp", "key", journal)
-                    self.assertEqual(asyncio.run(run_demo_cycle(*args, False)).status, "hold")
+                    self.assertEqual(asyncio.run(run_demo_cycle(*args, False)).status, "ready")
                     self.assertEqual(broker.sent, [])
+                    self.assertEqual(asyncio.run(run_demo_cycle(*args, True)).status, "filled")
+                    self.assertEqual(len(broker.sent), 1)
                     self.assertEqual(asyncio.run(run_demo_cycle(*args, True)).status, "hold")
-                    self.assertEqual(len(broker.sent), 0)
-                    self.assertEqual(asyncio.run(run_demo_cycle(*args, True)).status, "hold")
-                    self.assertEqual(len(broker.sent), 0)
+                    self.assertEqual(len(broker.sent), 1)
             finally:
                 journal.close()
 
