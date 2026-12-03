@@ -2,6 +2,8 @@
 
 The dashboard's **Bots & Strategies** route keeps HOLD selected by default. The strategy library ranks twelve research choices by chart-interval fit or complexity. The options lab replays imported files locally in the browser; the Python CSV runner supports the same named choices plus the separate ICT baseline. Neither path sends an options order or writes to MT5. MT5 sync is read-only and the connector's broker-order controls are disabled.
 
+For a paired DEMO account, **Review on account** opens a confirmation with the strategy's signal, stop, exit, required data, and exact account identity. **Confirm selection** stores one website review choice for that account and displays it in an account card after refresh. **Close strategy** removes that choice. This is separate from **Select for backtest** and from saved EURUSD DEMO drafts; it does not start a bot or close a broker position.
+
 ## Input files
 
 Underlying candles are closed bars with `timestamp,open,high,low,close`. Timestamps must include a UTC offset and should match the selected chart interval. The historical options chain needs `quote_timestamp,underlying_symbol,contract_id,call_put,strike,expiry,bid,ask,contract_multiplier`; `call_put` is `CALL` or `PUT`, and expiry is `YYYY-MM-DD`. Provide quotes known at each signal close, a later ask near the next tradable entry, and a later bid near each exit. Matching contract IDs, strikes, rights, expiries and multipliers are required at both fills.

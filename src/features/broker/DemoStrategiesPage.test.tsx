@@ -51,6 +51,24 @@ it('reveals the stored signal and exit rules for a selected strategy', async () 
   expect(within(library).getByText(/after 30 minutes/)).toBeTruthy()
 })
 
+it('opens an account review confirmation from one library action', async () => {
+  fetchMock.mockImplementation(async (url: string) => ({
+    ok: true,
+    json: async () => url === '/api/broker/accounts' ? { accounts: [{ id: 'demo-1', broker: 'FxPro', server: 'MT5 Demo', login: '12345', environment: 'DEMO', observedAt: '2026-12-03T10:00:00.000Z', stale: false }] }
+      : url.endsWith('/research-selection') ? { selection: null } : { strategies: [] },
+  }))
+  render(<DemoStrategiesPage />)
+  const row = screen.getByText('Breakout').closest('.strategy-catalog-item')!
+  const review = within(row as HTMLElement).getByRole('button', { name: 'Review on account' })
+  await screen.findByRole('heading', { name: 'Saved strategies' })
+  fireEvent.click(review)
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog.textContent).toContain('Breakout')
+  expect(dialog.textContent).toContain('FxPro')
+  expect(dialog.textContent).toContain('Confirm selection')
+  expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+})
+
 it('sorts by timeframe fit, filters compatible intervals, and selects both new choices', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({ accounts: [] }) })
   render(<DemoStrategiesPage />)

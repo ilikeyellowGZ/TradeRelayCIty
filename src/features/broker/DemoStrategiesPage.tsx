@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Bot, Check, ShieldCheck, Sparkles } from 'lucide-react'
 import { rankStrategies, strategyCatalog, timeframeFit, type ChartInterval } from './strategyCatalog'
+import { ResearchSelectionFlow } from './ResearchSelectionFlow'
 import './broker.css'
 
 type Config = { type: 'sweep_fvg_v1'; symbol: 'EURUSD'; sweepLookback: number; displacementAtr: number; minGapAtr: number; rewardRisk: number }
@@ -31,6 +32,7 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
   const [catalogSort, setCatalogSort] = useState<'fit' | 'complexity'>('fit')
   const [compatibleOnly, setCompatibleOnly] = useState(false)
   const [researchStrategy, setResearchStrategy] = useState('hold')
+  const [pendingResearchStrategyId, setPendingResearchStrategyId] = useState<string | null>(null)
   const [researchReport, setResearchReport] = useState<ResearchReport | null>(null)
   const [reportError, setReportError] = useState('')
   useEffect(() => { if (selectedResearchStrategy !== undefined) setResearchStrategy(selectedResearchStrategy) }, [selectedResearchStrategy])
@@ -93,11 +95,13 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
   ]
 
   return <section className="broker-page strategy-page" aria-labelledby="strategy-title">
-    <div className="page-intro page-intro--simple broker-intro"><div><div className="overline"><span className="overline-line" />DEMO AUTOMATION</div><h1 id="strategy-title">Bots &amp; Strategies<span className="title-period">.</span></h1><p className="page-subtitle">Browse stored strategy rules or create a EURUSD setup for a paired DEMO account.</p></div></div>
+    <div className="page-intro page-intro--simple broker-intro"><div><div className="overline"><span className="overline-line" />STRATEGY REVIEW</div><h1 id="strategy-title">Bots &amp; Strategies<span className="title-period">.</span></h1><p className="page-subtitle">Review a strategy for a paired DEMO account, test historical options data, or save a EURUSD draft.</p></div></div>
     <div className="broker-state-note" role="note"><ShieldCheck size={19} /><span>MT5 sync is read only and broker orders are disabled. Saved EURUSD DEMO drafts can be reviewed, but activation does not submit an order. Listed-options trades remain simulated.</span></div>
+    <ResearchSelectionFlow accounts={demoAccounts} accountId={accountId} onAccountChange={setAccountId} pendingStrategyId={pendingResearchStrategyId} onDismiss={() => setPendingResearchStrategyId(null)} />
     <section className="panel strategy-catalog" aria-labelledby="strategy-library-title">
       <div className="broker-panel-heading"><div><span className="eyebrow">RULE DEFINITIONS</span><h2 id="strategy-library-title">Strategy library</h2></div><span className="broker-count">{strategyCatalog.length}</span></div>
-      <p>Choose a research setup for the simulated listed-options CSV backtester. Stored EURUSD DEMO drafts remain separate; MT5 account reads and this lab never place an order.</p>
+      <p>Choose a research setup to review for a DEMO account or test it with historical options CSV files. Stored EURUSD DEMO drafts remain separate; neither action places an order.</p>
+      {!loading && demoAccounts.length === 0 && <p>Pair and sync a DEMO account in Accounts to enable Review on account.</p>}
       <div className="strategy-research-controls">
         <label>Chart interval<select value={chartInterval} onChange={(event) => setChartInterval(event.target.value as ChartInterval)}>{(['M1', 'M5', 'M15', 'H1', 'H4', 'D1'] as const).map((interval) => <option key={interval}>{interval}</option>)}</select></label>
         <label>Sort strategies<select value={catalogSort} onChange={(event) => setCatalogSort(event.target.value as 'fit' | 'complexity')}><option value="fit">Best timeframe fit</option><option value="complexity">Least complex</option></select></label>
@@ -105,7 +109,7 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
       </div>
       <div className="strategy-hold"><div><strong>HOLD</strong><span>Default baseline · no directional signal</span></div><button type="button" aria-pressed={researchStrategy === 'hold'} onClick={() => selectResearch('hold')}>Select HOLD</button></div>
       <p className="strategy-catalog-conventions">Chart interval, expected holding period, and option days to expiry are separate. Every options entry needs fresh bid/ask quotes, a spread cap, fees, expiry cutoff, and a contract risk check.</p>
-      <div className="strategy-catalog-list">{rankedCatalog.map((strategy) => { const fit = timeframeFit(strategy, chartInterval); const missing = fit === 'Unavailable' ? `Requires ${[strategy.timeframe, ...strategy.supported].join(' or ')} candles; selected ${chartInterval}.` : strategy.id === 'news-breakout' ? 'Historical event timestamps and options quotes required.' : strategy.id === 'end-of-day-breakout' ? 'Session schedule and options quotes required.' : 'Historical options bid/ask quotes required for simulation.'; return <details key={strategy.id}>
+      <div className="strategy-catalog-list">{rankedCatalog.map((strategy) => { const fit = timeframeFit(strategy, chartInterval); const missing = fit === 'Unavailable' ? `Requires ${[strategy.timeframe, ...strategy.supported].join(' or ')} candles; selected ${chartInterval}.` : strategy.id === 'news-breakout' ? 'Historical event timestamps and options quotes required.' : strategy.id === 'end-of-day-breakout' ? 'Session schedule and options quotes required.' : 'Historical options bid/ask quotes required for simulation.'; return <div className="strategy-catalog-item" key={strategy.id}><details>
         <summary><span className="strategy-catalog-name">{strategy.name}</span><span className="strategy-catalog-timeframe">{strategy.timeframe} · complexity {strategy.complexity}/5</span><span className={fit === 'Unavailable' ? 'strategy-draft' : 'strategy-active'}>{fit}</span></summary>
         <p className="strategy-availability">{missing}</p>
         <dl>
@@ -119,7 +123,7 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
           <div><dt>Stored defaults</dt><dd>{strategy.defaults}</dd></div>
         </dl>
         <button type="button" className="strategy-research-select" aria-pressed={researchStrategy === strategy.backtestId} onClick={() => selectResearch(strategy.backtestId)}>Select for backtest</button>
-      </details> })}</div>
+      </details><button type="button" className="strategy-account-review-button" disabled={demoAccounts.length === 0} onClick={() => setPendingResearchStrategyId(strategy.backtestId)}>Review on account</button></div> })}</div>
       <div className="strategy-research-summary" role="status"><strong>Selected for backtest: {chosen?.name ?? 'HOLD'}</strong><span>Chart interval: {chartInterval} · Expected holding: {chosen?.holdingPeriod ?? 'None'} · Option days to expiry: set in backtester</span><span>Backtester ID: {researchStrategy}</span><a href="#options-research-title">Open options lab</a></div>
       <label className="strategy-report-import">Import simulated backtest report (JSON)<input type="file" accept=".json,application/json" onChange={(event) => void importResearchReport(event.target.files?.[0])} /></label>
       {reportError && <p role="alert">{reportError}</p>}
@@ -146,7 +150,7 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
           {strategies.length === 0 ? <p>No strategies yet. Save one, then select it for review.</p> : <ul>{strategies.map((strategy) => <li key={strategy.id}><div><strong>{strategy.name}</strong><small>EURUSD · sweep {strategy.config.sweepLookback} bars · {strategy.config.rewardRisk}:1 target</small><span className={strategy.active ? 'strategy-active' : 'strategy-draft'}>{strategy.active ? 'Selected DEMO draft · orders disabled' : 'Draft'}</span></div><div className="strategy-actions"><button type="button" disabled={busy} onClick={() => { setName(strategy.name + ' copy'); setConfig(strategy.config) }}>Use settings</button>{strategy.active ? <button type="button" disabled={busy} onClick={() => void act(async () => { await json(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/deactivate`, { method: 'POST' })); setNotice('Strategy deactivated. Broker orders remain disabled.') })}>Deselect</button> : <button type="button" disabled={busy} onClick={() => void act(async () => { await json(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/${encodeURIComponent(strategy.id)}/activate`, { method: 'POST' })); setNotice(`${strategy.name} is selected for this DEMO account; broker orders remain disabled.`) })}>Select draft</button>}</div></li>)}</ul>}
         </div>
       </div>
-      <div className="broker-state-note"><Sparkles size={19} /><span>AI reviews a confirmed candidate during each bot cycle. The strategy editor sets deterministic rules; AI does not place orders or guarantee a BUY or SELL.</span></div>
+      <div className="broker-state-note"><Sparkles size={19} /><span>AI can suggest bounded EURUSD draft settings for your review. Broker bot cycles and orders are disabled in this build.</span></div>
     </>}
   </section>
 }

@@ -98,7 +98,12 @@
 .strategy-availability { margin: 0 0 12px !important; color: var(--text-muted); font-size: 13px; }
 .strategy-research-select { margin: 0 0 20px 4px; }
 .strategy-catalog-list { border-top: 1px solid var(--border); }
-.strategy-catalog-list details { border-bottom: 1px solid var(--border); }
+.strategy-catalog-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; border-bottom: 1px solid var(--border); }
+.strategy-catalog-item details { min-width: 0; }
+.strategy-account-review-button { align-self: start; min-height: 44px; margin: 10px 0; padding: 8px 16px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); background: var(--surface-raised); font: inherit; cursor: pointer; }
+.strategy-account-review-button:hover { background: var(--surface); }
+.strategy-account-review-button:disabled { opacity: .55; cursor: not-allowed; }
+.strategy-account-review-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .strategy-catalog-list summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-height: 64px; padding: 12px 4px; cursor: pointer; list-style: none; }
 .strategy-catalog-list summary::-webkit-details-marker { display: none; }
 .strategy-catalog-list summary::after { content: ''; width: 8px; height: 8px; margin: 0 6px 4px 2px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); transform: rotate(45deg); }
@@ -139,5 +144,25 @@
 .strategy-actions button:hover { background: var(--surface); }
 .strategy-actions button:disabled { opacity: .55; cursor: wait; }
 .strategy-notice { display: flex; align-items: center; gap: 8px; margin: 0; padding: 16px 20px; border: 1px solid var(--positive); border-radius: 16px; color: var(--positive); background: var(--surface); }
+.strategy-review-card { display: grid; gap: 12px; padding: 32px; }
+.strategy-review-card p { margin: 0; color: var(--text-muted); line-height: 1.6; }
+.strategy-review-card p strong { color: var(--text); }
+.strategy-review-card-main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface-raised); }
+.strategy-review-card-main > div { display: grid; gap: 8px; }
+.strategy-review-card-main strong { color: var(--text); font-size: 20px; }
+.strategy-review-card-main .strategy-active { display: inline-flex; align-items: center; gap: 6px; }
+.strategy-review-dialog { width: min(680px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 32px; border: 1px solid var(--border); border-radius: 24px; color: var(--text); background: var(--surface); box-shadow: 0 24px 80px color-mix(in srgb, var(--navy-950) 48%, transparent); }
+.strategy-review-dialog::backdrop { background: color-mix(in srgb, var(--navy-950) 72%, transparent); }
+.strategy-review-dialog-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.strategy-review-dialog h2 { margin: 8px 0 0; font-size: 24px; }
+.strategy-review-lead { margin: 12px 0 20px; color: var(--text-muted); line-height: 1.6; }
+.strategy-review-account { margin: 10px 0 20px; color: var(--text-muted); font-size: 13px; }
+.strategy-review-rules { display: grid; gap: 0; margin: 0; border-top: 1px solid var(--border); }
+.strategy-review-rules > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.strategy-review-rules dt { color: var(--text-muted); font-size: 12px; font-weight: 650; }
+.strategy-review-rules dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.strategy-review-scope { display: flex; align-items: flex-start; gap: 8px; color: var(--text-muted); line-height: 1.6; }
+.strategy-review-scope svg { flex: none; margin-top: 3px; }
+.strategy-review-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 @media (max-width: 900px) { .strategy-grid { grid-template-columns: 1fr; } }
-@media (max-width: 600px) { .strategy-catalog, .strategy-ai, .strategy-editor, .strategy-list { padding: 20px; } .strategy-catalog-list dl > div { grid-template-columns: 1fr; gap: 4px; } .strategy-fields { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .strategy-catalog, .strategy-ai, .strategy-editor, .strategy-list, .strategy-review-card, .strategy-review-dialog { padding: 20px; } .strategy-catalog-item { grid-template-columns: 1fr; gap: 0; } .strategy-account-review-button { justify-self: start; margin: 0 0 16px 4px; } .strategy-catalog-list dl > div, .strategy-review-rules > div { grid-template-columns: 1fr; gap: 4px; } .strategy-fields { grid-template-columns: 1fr; } }
