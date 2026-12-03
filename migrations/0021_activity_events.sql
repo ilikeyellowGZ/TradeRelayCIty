@@ -87,11 +87,14 @@ CREATE TRIGGER activity_demo_decision AFTER INSERT ON broker_demo_decisions BEGI
   INSERT INTO activity_events(owner_id,kind,title,detail,occurred_at) VALUES(NEW.owner_id,'decision',CASE NEW.side WHEN 'HOLD' THEN 'DEMO candidate held' ELSE 'DEMO ' || NEW.side || ' opinion approved' END,NEW.symbol || ' · AI opinion recorded',NEW.created_at);
 END;
 
-CREATE TRIGGER activity_live_controls AFTER UPDATE OF enabled,paused,max_risk_bps,max_daily_loss_bps,max_drawdown_bps ON broker_live_controls
-WHEN OLD.enabled<>NEW.enabled OR OLD.paused<>NEW.paused OR OLD.max_risk_bps<>NEW.max_risk_bps OR OLD.max_daily_loss_bps<>NEW.max_daily_loss_bps OR OLD.max_drawdown_bps<>NEW.max_drawdown_bps BEGIN
+CREATE TRIGGER activity_live_controls_created AFTER INSERT ON broker_live_controls BEGIN
+  INSERT INTO activity_events(owner_id,kind,title,detail,occurred_at) VALUES(NEW.owner_id,'risk','LIVE risk settings created','Per-account limits saved',NEW.updated_at);
+END;
+CREATE TRIGGER activity_live_controls AFTER UPDATE OF enabled,paused,max_risk_bps,max_daily_loss_bps,max_drawdown_bps,max_risk_amount_cents ON broker_live_controls
+WHEN OLD.enabled<>NEW.enabled OR OLD.paused<>NEW.paused OR OLD.max_risk_bps<>NEW.max_risk_bps OR OLD.max_daily_loss_bps<>NEW.max_daily_loss_bps OR OLD.max_drawdown_bps<>NEW.max_drawdown_bps OR OLD.max_risk_amount_cents IS NOT NEW.max_risk_amount_cents BEGIN
   INSERT INTO activity_events(owner_id,kind,title,detail,occurred_at)
-  VALUES(NEW.owner_id,'risk',CASE WHEN OLD.enabled<>NEW.enabled AND NEW.enabled=0 THEN 'LIVE policy disabled' WHEN OLD.enabled<>NEW.enabled AND NEW.enabled=1 THEN 'LIVE policy enabled' WHEN OLD.paused<>NEW.paused AND NEW.paused=1 THEN 'LIVE policy paused' WHEN OLD.paused<>NEW.paused AND NEW.paused=0 THEN 'LIVE policy resumed' ELSE 'LIVE risk limits updated' END,
-    'Trade ' || NEW.max_risk_bps || ' bps · daily ' || NEW.max_daily_loss_bps || ' bps · drawdown ' || NEW.max_drawdown_bps || ' bps',NEW.updated_at);
+  VALUES(NEW.owner_id,'risk',CASE WHEN OLD.enabled<>NEW.enabled AND NEW.enabled=0 THEN 'LIVE policy disabled' WHEN OLD.enabled<>NEW.enabled AND NEW.enabled=1 THEN 'LIVE policy enabled' WHEN OLD.paused<>NEW.paused AND NEW.paused=1 THEN 'LIVE policy paused' WHEN OLD.paused<>NEW.paused AND NEW.paused=0 THEN 'LIVE policy resumed' WHEN OLD.max_risk_amount_cents IS NOT NEW.max_risk_amount_cents THEN 'LIVE loss cap updated' ELSE 'LIVE risk limits updated' END,
+    'Trade ' || NEW.max_risk_bps || ' bps · daily ' || NEW.max_daily_loss_bps || ' bps · drawdown ' || NEW.max_drawdown_bps || ' bps' || CASE WHEN NEW.max_risk_amount_cents IS NULL THEN '' ELSE ' · loss cap ' || printf('%.2f',NEW.max_risk_amount_cents/100.0) || ' ' || (SELECT currency FROM broker_accounts WHERE id=NEW.account_id) END,NEW.updated_at);
 END;
 CREATE TRIGGER activity_live_validation AFTER INSERT ON broker_live_validation BEGIN
   INSERT INTO activity_events(owner_id,kind,title,detail,occurred_at) VALUES(NEW.owner_id,'risk','LIVE validation recorded','Broker readiness review recorded',NEW.operator_reviewed_at);
