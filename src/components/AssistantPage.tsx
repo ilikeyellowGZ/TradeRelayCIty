@@ -124,9 +124,9 @@ export function AssistantPage({ account, userId }: { account: Account | null; us
           </div>
           <form className="assistant-composer" onSubmit={onSubmit}>
             <label className="sr-only" htmlFor="assistant-message">Ask about this account</label>
-            <textarea id="assistant-message" rows={2} maxLength={useAi ? 500 : 2000} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask about this account’s saved records…" disabled={!account || busy} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
+            <textarea id="assistant-message" aria-describedby="assistant-message-hint" rows={2} maxLength={useAi ? 500 : 2000} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask about this account’s saved records…" disabled={!account || busy} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
             {busy ? <button type="button" className="assistant-send-button assistant-cancel-button" onClick={() => abortRef.current?.abort()} aria-label="Cancel response"><X size={17} /><span>Cancel</span></button> : <button type="submit" className="assistant-send-button" disabled={!draft.trim() || !account} aria-label="Send message"><Send size={17} /><span>Send</span></button>}
-            <small>Enter to send · Shift+Enter for a new line</small>
+            <small id="assistant-message-hint">[Ask about this account’s saved records. Enter sends your question; Shift+Enter starts a new line.]</small>
           </form>
         </div>
       </div>

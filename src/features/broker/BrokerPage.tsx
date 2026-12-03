@@ -28,6 +28,7 @@ export function BrokerPage({ focus = 'accounts' }: { focus?: 'accounts' | 'posit
   const [code, setCode] = useState<{ value: string; expiresAt: string } | null>(null)
   const [copied, setCopied] = useState(false)
   const [confirmDeviceId, setConfirmDeviceId] = useState<string | null>(null)
+  const [confirmDeleteDeviceId, setConfirmDeleteDeviceId] = useState<string | null>(null)
   const [eventDeviceId, setEventDeviceId] = useState<string | null>(null)
   const [deviceEvents, setDeviceEvents] = useState<DeviceEvent[]>([])
   const [eventsBusy, setEventsBusy] = useState(false)
@@ -82,6 +83,19 @@ export function BrokerPage({ focus = 'accounts' }: { focus?: 'accounts' | 'posit
     } finally { setBusy(false) }
   }
 
+  async function deleteRevokedDevice(id: string) {
+    setBusy(true)
+    setError('')
+    try {
+      await readJson<{ deleted: boolean }>(await fetch(`/api/broker/devices/${encodeURIComponent(id)}/purge`, { method: 'DELETE' }))
+      setConfirmDeleteDeviceId(null)
+      if (eventDeviceId === id) setEventDeviceId(null)
+      await refresh()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not delete the revoked device.')
+    } finally { setBusy(false) }
+  }
+
   async function toggleEvents(id: string) {
     if (eventDeviceId === id) { setEventDeviceId(null); return }
     setEventsBusy(true)
@@ -118,7 +132,7 @@ export function BrokerPage({ focus = 'accounts' }: { focus?: 'accounts' | 'posit
       </article>
       <article className="panel broker-panel">
         <div className="broker-panel-heading"><div><span className="eyebrow">DEVICE ACCESS</span><h2>Paired devices</h2></div><span className="broker-count">{activeDevices.length}</span></div>
-        {loading ? <p role="status">Loading devices…</p> : devices.length === 0 ? <div className="broker-empty"><Unplug size={23} /><p>No connector is paired yet.</p></div> : <ul className="broker-device-list">{devices.map((device) => <li key={device.id}><div><strong>{device.name}</strong><span>{device.broker ? `${device.accountName ? `${device.accountName} · ` : ''}${device.broker} · ${device.server} · ${device.login}` : 'No MT5 account snapshot yet'}</span><small>{device.revokedAt ? 'Revoked' : `${stateLabel[device.lastState]}${device.statusAt ? ` · ${new Date(device.statusAt).toLocaleString()}` : ''}`}</small></div>{!device.revokedAt && (confirmDeviceId === device.id ? <div className="broker-device-actions"><button type="button" onClick={() => void revokeDevice(device.id)} disabled={busy}>Confirm revoke</button><button type="button" onClick={() => setConfirmDeviceId(null)}>Cancel</button></div> : <button type="button" onClick={() => setConfirmDeviceId(device.id)}>Revoke</button>)}<button type="button" aria-expanded={eventDeviceId === device.id} onClick={() => void toggleEvents(device.id)} disabled={eventsBusy}>{eventDeviceId === device.id ? 'Hide events' : 'Connection events'}</button>{eventDeviceId === device.id && <div className="broker-device-events">{deviceEvents.length ? deviceEvents.map((event) => <p key={`${event.state}-${event.recordedAt}`}>{stateLabel[event.state]} · {new Date(event.recordedAt).toLocaleString()}</p>) : <p>No connection events recorded.</p>}</div>}</li>)}</ul>}
+        {loading ? <p role="status">Loading devices…</p> : devices.length === 0 ? <div className="broker-empty"><Unplug size={23} /><p>No connector is paired yet.</p></div> : <ul className="broker-device-list">{devices.map((device) => <li key={device.id}><div><strong>{device.name}</strong><span>{device.broker ? `${device.accountName ? `${device.accountName} · ` : ''}${device.broker} · ${device.server} · ${device.login}` : 'No MT5 account snapshot yet'}</span><small>{device.revokedAt ? 'Revoked' : `${stateLabel[device.lastState]}${device.statusAt ? ` · ${new Date(device.statusAt).toLocaleString()}` : ''}`}</small></div>{device.revokedAt ? (confirmDeleteDeviceId === device.id ? <div className="broker-device-delete-confirm"><p>Delete this revoked device and its saved account snapshots, strategies, and settings? Linked LIVE validation will be cleared. Activity history remains.</p><div className="broker-device-actions"><button type="button" onClick={() => void deleteRevokedDevice(device.id)} disabled={busy}>Confirm delete</button><button type="button" onClick={() => setConfirmDeleteDeviceId(null)} disabled={busy}>Cancel</button></div></div> : <button className="broker-device-delete-trigger" type="button" onClick={() => setConfirmDeleteDeviceId(device.id)} disabled={busy} aria-label={`Delete revoked device ${device.name}`}>Delete</button>) : (confirmDeviceId === device.id ? <div className="broker-device-actions"><button type="button" onClick={() => void revokeDevice(device.id)} disabled={busy}>Confirm revoke</button><button type="button" onClick={() => setConfirmDeviceId(null)} disabled={busy}>Cancel</button></div> : <button type="button" onClick={() => setConfirmDeviceId(device.id)} disabled={busy}>Revoke</button>)}<button type="button" aria-expanded={eventDeviceId === device.id} onClick={() => void toggleEvents(device.id)} disabled={eventsBusy || busy}>{eventDeviceId === device.id ? 'Hide events' : 'Connection events'}</button>{eventDeviceId === device.id && <div className="broker-device-events">{deviceEvents.length ? deviceEvents.map((event) => <p key={`${event.state}-${event.recordedAt}`}>{stateLabel[event.state]} · {new Date(event.recordedAt).toLocaleString()}</p>) : <p>No connection events recorded.</p>}</div>}</li>)}</ul>}
       </article>
     </div>}
 

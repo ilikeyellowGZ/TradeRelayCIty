@@ -30,7 +30,7 @@ export function RecoveryCodesPanel() {
     <span className="eyebrow">ACCOUNT SECURITY</span><h2 id="recovery-heading">Recovery codes</h2>
     <p>Use a one-time code if you forget your password. New codes replace every previous code. This account has no email recovery.</p>
     {codes.length > 0 && <div className="security-codes" role="status"><strong>Save these codes now. They will not be shown again.</strong><ol>{codes.map((code) => <li key={code}><code>{code}</code></li>)}</ol><button className="pill-button pill-button--secondary" type="button" onClick={() => void copy()}>Copy all codes</button>{notice && <p>{notice}</p>}</div>}
-    <form onSubmit={(event) => void rotate(event)}><label htmlFor="security-password">Current password</label><input id="security-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+    <form onSubmit={(event) => void rotate(event)}><label htmlFor="security-password">Current password</label><small className="field-hint" id="security-password-hint">[Enter your password to make new recovery codes.]</small><input id="security-password" aria-describedby="security-password-hint" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
       {error && <p className="security-error" role="alert">{error}</p>}
       <button className="pill-button pill-button--primary" type="submit" disabled={busy}>{busy ? 'Generating…' : 'Generate new recovery codes'}</button></form>
   </section>

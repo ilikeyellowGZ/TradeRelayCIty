@@ -47,10 +47,10 @@ export function PrivateAccessPage() {
     <h1>Welcome back.</h1>
     <p className="access-description">Sign in to your TradeRelayCity workspace.</p>
     <form className="access-form" onSubmit={(event) => void submit(event)} noValidate>
-      <label htmlFor="owner-username">Username</label>
-      <input id="owner-username" type="text" value={username} onChange={(event) => { setUsername(event.target.value); if (error) setError('') }} autoComplete="username" autoCapitalize="none" spellCheck={false} aria-invalid={Boolean(error) && !username.trim()} placeholder="Enter your username" maxLength={30} />
-      <label htmlFor="owner-password">Password</label>
-      <div className="access-input-wrap"><input id="owner-password" type={visible ? 'text' : 'password'} value={password} onChange={(event) => { setPassword(event.target.value); if (error) setError('') }} autoComplete="current-password" aria-invalid={Boolean(error) && !password} placeholder="Enter your password" /><button type="button" className="access-visibility" onClick={() => setVisible((value) => !value)} aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible}>{visible ? <EyeOff aria-hidden="true" size={22} /> : <Eye aria-hidden="true" size={22} />}</button></div>
+      <label htmlFor="owner-username">Username</label><small className="field-hint access-field-hint" id="owner-username-hint">[Enter the username you chose when you signed up.]</small>
+      <input id="owner-username" aria-describedby="owner-username-hint" type="text" value={username} onChange={(event) => { setUsername(event.target.value); if (error) setError('') }} autoComplete="username" autoCapitalize="none" spellCheck={false} aria-invalid={Boolean(error) && !username.trim()} placeholder="Enter your username" maxLength={30} />
+      <label htmlFor="owner-password">Password</label><small className="field-hint access-field-hint" id="owner-password-hint">[Enter your account password.]</small>
+      <div className="access-input-wrap"><input id="owner-password" aria-describedby="owner-password-hint" type={visible ? 'text' : 'password'} value={password} onChange={(event) => { setPassword(event.target.value); if (error) setError('') }} autoComplete="current-password" aria-invalid={Boolean(error) && !password} placeholder="Enter your password" /><button type="button" className="access-visibility" onClick={() => setVisible((value) => !value)} aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible}>{visible ? <EyeOff aria-hidden="true" size={22} /> : <Eye aria-hidden="true" size={22} />}</button></div>
       {error && <p className="access-error" role="alert">{error}</p>}
       <button className="public-button access-submit" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight aria-hidden="true" size={24} /></button>
     </form>

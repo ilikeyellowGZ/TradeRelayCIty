@@ -42,6 +42,19 @@ class SqliteD1 {
       }),
     }
   }
+
+  async batch(statements: Array<{ run: () => Promise<unknown> }>) {
+    this.sqlite.exec('BEGIN')
+    try {
+      const results = []
+      for (const statement of statements) results.push(await statement.run())
+      this.sqlite.exec('COMMIT')
+      return results
+    } catch (error) {
+      this.sqlite.exec('ROLLBACK')
+      throw error
+    }
+  }
 }
 
 const base = 'https://test.example'
@@ -63,6 +76,46 @@ const snapshot = () => ({
 })
 
 describe('connector pairing and snapshots', () => {
+  it('permanently deletes only an owned revoked device and its linked account data', async () => {
+    const { db, request, ownerHeaders } = setup()
+    const code = (await request('/api/broker/pairing-codes', { method: 'POST', headers: ownerHeaders, body: '{}' }).then((response) => response.json()) as { code: string }).code
+    const { token, deviceId } = await request('/api/connector/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Old PC' }) }).then((response) => response.json()) as { token: string; deviceId: string }
+    const path = `/api/broker/devices/${deviceId}/purge`
+    expect((await request(path, { method: 'DELETE' })).status).toBe(401)
+    expect((await request(path, { method: 'DELETE', headers: { ...ownerHeaders, origin: 'https://wrong.example' } })).status).toBe(403)
+    expect((await request(path, { method: 'DELETE', headers: { ...ownerHeaders, cookie: 'session=other' } })).status).toBe(404)
+    expect((await request(path, { method: 'DELETE', headers: ownerHeaders })).status).toBe(409)
+    await request('/api/connector/snapshot', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(snapshot()) })
+    const accountId = db.sqlite.prepare('SELECT id FROM broker_accounts WHERE device_id=?').get(deviceId) as { id: string }
+    db.sqlite.prepare('INSERT INTO broker_demo_strategies(id,owner_id,account_id,name,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+      .run('old-strategy', 'owner-a', accountId.id, 'Old setup', '{}', Date.now(), Date.now())
+    expect((await request(`/api/broker/devices/${deviceId}`, { method: 'DELETE', headers: ownerHeaders })).status).toBe(200)
+    expect((await request(path, { method: 'DELETE', headers: ownerHeaders })).status).toBe(200)
+    expect(db.sqlite.prepare('SELECT id FROM connector_devices WHERE id=?').get(deviceId)).toBeUndefined()
+    expect(db.sqlite.prepare('SELECT id FROM broker_accounts WHERE id=?').get(accountId.id)).toBeUndefined()
+    expect(db.sqlite.prepare('SELECT account_id FROM broker_snapshots WHERE account_id=?').get(accountId.id)).toBeUndefined()
+    expect(db.sqlite.prepare('SELECT id FROM broker_demo_strategies WHERE id=?').get('old-strategy')).toBeUndefined()
+    expect((await request('/api/broker/devices', { headers: ownerHeaders }).then((response) => response.json()) as { devices: unknown[] }).devices).toEqual([])
+    expect((await request('/api/broker/notifications', { headers: ownerHeaders }).then((response) => response.json()) as { events: Array<{ title: string }> }).events.some((event) => event.title === 'Revoked connector deleted')).toBe(true)
+    expect((await request(path, { method: 'DELETE', headers: ownerHeaders })).status).toBe(404)
+  })
+
+  it('invalidates LIVE readiness that references a deleted DEMO account', async () => {
+    const { db, request, ownerHeaders } = setup()
+    const now = Date.now()
+    db.sqlite.prepare('INSERT INTO connector_devices(id,owner_id,name,token_digest,created_at,revoked_at) VALUES(?,?,?,?,?,?)').run('old-demo', 'owner-a', 'Old demo', 'old-token', now, now)
+    db.sqlite.prepare('INSERT INTO connector_devices(id,owner_id,name,token_digest,created_at) VALUES(?,?,?,?,?)').run('current-live', 'owner-a', 'Current live', 'live-token', now)
+    const insertAccount = db.sqlite.prepare('INSERT INTO broker_accounts(id,owner_id,device_id,broker,server,login,environment,currency,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    insertAccount.run('demo-account', 'owner-a', 'old-demo', 'FxPro', 'Demo', '12345', 'DEMO', 'USD', now, now)
+    insertAccount.run('live-account', 'owner-a', 'current-live', 'FxPro', 'Live', '67890', 'LIVE', 'USD', now, now)
+    db.sqlite.prepare('INSERT INTO broker_live_validation(account_id,owner_id,demo_account_id,demo_order_reference,stop_verified_at,history_reconciled_at,live_tools_verified_at,operator_reviewed_at,operator_user_id) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run('live-account', 'owner-a', 'demo-account', 'DEMO-123', now, now, now, now, 'owner-a')
+    expect((await request('/api/broker/devices/old-demo/purge', { method: 'DELETE', headers: ownerHeaders })).status).toBe(200)
+    expect(db.sqlite.prepare('SELECT account_id FROM broker_live_validation WHERE account_id=?').get('live-account')).toBeUndefined()
+    expect(db.sqlite.prepare('SELECT id FROM broker_accounts WHERE id=?').get('live-account')).toBeDefined()
+    expect(db.sqlite.prepare('SELECT id FROM connector_devices WHERE id=?').get('current-live')).toBeDefined()
+  })
+
   it('lists recorded events by owner, paginates, and marks only seen events read', async () => {
     const { db, request, ownerHeaders } = setup()
     const path = '/api/broker/notifications'

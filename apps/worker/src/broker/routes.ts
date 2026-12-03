@@ -90,6 +90,20 @@ ownerBrokerRoutes.delete('/devices/:id', async (c) => {
   return c.json({ revoked: true, deviceId: device.id })
 })
 
+ownerBrokerRoutes.delete('/devices/:id/purge', async (c) => {
+  const ownerId = c.get('ownerId')
+  const deviceId = c.req.param('id')
+  const device = await c.env.DB.prepare('SELECT revoked_at AS revokedAt FROM connector_devices WHERE id=? AND owner_id=?').bind(deviceId, ownerId).first<{ revokedAt: number | null }>()
+  if (!device) return c.json({ error: 'Device not found.' }, 404)
+  if (device.revokedAt === null) return c.json({ error: 'Revoke this device before deleting it.' }, 409)
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM broker_live_validation WHERE owner_id=? AND demo_account_id IN (SELECT id FROM broker_accounts WHERE device_id=? AND owner_id=?)').bind(ownerId, deviceId, ownerId),
+    c.env.DB.prepare("INSERT INTO activity_events(owner_id,kind,title,detail,occurred_at) SELECT owner_id,'connector','Revoked connector deleted',name,? FROM connector_devices WHERE id=? AND owner_id=? AND revoked_at IS NOT NULL").bind(Date.now(), deviceId, ownerId),
+    c.env.DB.prepare('DELETE FROM connector_devices WHERE id=? AND owner_id=? AND revoked_at IS NOT NULL').bind(deviceId, ownerId),
+  ])
+  return c.json({ deleted: true, deviceId })
+})
+
 ownerBrokerRoutes.get('/devices/:id/events', async (c) => {
   const device = await c.env.DB.prepare('SELECT id FROM connector_devices WHERE id=? AND owner_id=?').bind(c.req.param('id'), c.get('ownerId')).first()
   if (!device) return c.json({ error: 'Device not found.' }, 404)

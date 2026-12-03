@@ -100,7 +100,7 @@ export function ResearchSelectionFlow({ accounts, accountId, onAccountChange, pe
         <div className="strategy-review-dialog-top"><span className="eyebrow">REVIEW BEFORE CONFIRMING</span><button type="button" className="icon-button" aria-label="Close dialog" disabled={busy} onClick={onDismiss}><X size={19} /></button></div>
         <h2 id="strategy-review-title">{pendingStrategy.name}</h2>
         <p className="strategy-review-lead">Read the rules and choose the DEMO account to associate with this website review selection.</p>
-        <label className="strategy-account">DEMO account<select value={accountId} onChange={(event) => onAccountChange(event.target.value)} disabled={busy}>{accounts.map((item) => <option key={item.id} value={item.id}>{item.name ? `${item.name} · ` : ''}{item.broker} · {item.server} · Login {item.login}</option>)}</select></label>
+        <label className="strategy-account">DEMO account<small className="field-hint">[Choose the practice account for this website review selection.]</small><select aria-label="DEMO account" aria-description="Choose the practice account for this website review selection." value={accountId} onChange={(event) => onAccountChange(event.target.value)} disabled={busy}>{accounts.map((item) => <option key={item.id} value={item.id}>{item.name ? `${item.name} · ` : ''}{item.broker} · {item.server} · Login {item.login}</option>)}</select></label>
         <p className="strategy-review-account">{account ? `${account.name ? `${account.name} · ` : ''}${account.broker} · ${account.server} · Login ${account.login} · DEMO` : 'Choose a paired DEMO account.'}</p>
         <dl className="strategy-review-rules">
           <div><dt>Chart interval</dt><dd>{pendingStrategy.timeframe}</dd></div>

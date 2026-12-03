@@ -79,7 +79,7 @@ class ConnectorApp(tk.Tk):
         if icon.is_file():
             self.iconbitmap(default=str(icon))
         self.title("TradeRelayCity Connector")
-        self.geometry("600x850")
+        self.geometry("600x920")
         self.minsize(520, 850)
         self.configure(bg="#f7f5f0")
         self.config_data = load_config()
@@ -117,17 +117,19 @@ class ConnectorApp(tk.Tk):
         ttk.Label(outer, text="TRADERELAYCITY CONNECTOR", style="Title.TLabel").pack(anchor="w")
         ttk.Label(outer, textvariable=self.status, foreground="#1553d5").pack(anchor="w", pady=(7, 18))
         fields = [
-            ("TradeRelayCity website URL", "website_url", release_website_url()),
-            ("MT5 MCP endpoint (local PC only)", "mcp_url", "http://127.0.0.1:22346/mcp"),
+            ("TradeRelayCity website URL", "website_url", release_website_url(), "Enter the website address you use to sign in."),
+            ("MT5 MCP endpoint (local PC only)", "mcp_url", "http://127.0.0.1:22346/mcp", "Enter the local MT5 connection address on this computer."),
         ]
         self.entries: dict[str, ttk.Entry] = {}
-        for label, key, default in fields:
+        for label, key, default, hint in fields:
             ttk.Label(outer, text=label).pack(anchor="w", pady=(7, 3))
+            ttk.Label(outer, text=f"[{hint}]", style="Hint.TLabel").pack(anchor="w")
             entry = ttk.Entry(outer)
             entry.insert(0, self.config_data.get(key, default))
             entry.pack(fill="x", ipady=5)
             self.entries[key] = entry
         ttk.Label(outer, text="MT5 MCP Bearer key (kept in Windows Credential Manager)").pack(anchor="w", pady=(12, 3))
+        ttk.Label(outer, text="[Enter the secret key from your local MT5 MCP service.]", style="Hint.TLabel").pack(anchor="w")
         self.secret = ttk.Entry(outer, show="•")
         self.secret.pack(fill="x", ipady=5)
         try:
@@ -141,6 +143,7 @@ class ConnectorApp(tk.Tk):
         self.test_button = ttk.Button(row, text="Test connection (read only)", command=self.test_connection)
         self.test_button.pack(side="right")
         ttk.Label(outer, text="One-time pairing code from the website").pack(anchor="w", pady=(8, 3))
+        ttk.Label(outer, text="[Paste the code shown on the website to link this device.]", style="Hint.TLabel").pack(anchor="w")
         self.pair_code = ttk.Entry(outer)
         self.pair_code.pack(fill="x", ipady=5)
         cloud_row = ttk.Frame(outer)
@@ -158,8 +161,10 @@ class ConnectorApp(tk.Tk):
         ttk.Separator(outer).pack(fill="x", pady=3)
         self.demo_arm_control = ttk.Checkbutton(outer, text="Arm EURUSD DEMO orders for this session (one per UTC day)", variable=self.demo_arm, state="disabled")
         self.demo_arm_control.pack(anchor="w", pady=(5, 3))
+        ttk.Label(outer, text="[Allow one practice order today after account and strategy checks pass.]", style="Hint.TLabel").pack(anchor="w")
         self.demo_watch_control = ttk.Checkbutton(outer, text="Run the demo bot every 15 minutes while armed", variable=self.demo_watch, state="disabled")
         self.demo_watch_control.pack(anchor="w", pady=(0, 5))
+        ttk.Label(outer, text="[Check for a practice setup every 15 minutes while armed.]", style="Hint.TLabel").pack(anchor="w")
         self.demo_run_button = ttk.Button(outer, text="Run one demo bot cycle", command=self.run_demo_bot, state="disabled")
         self.demo_run_button.pack(anchor="w", pady=(0, 10))
         ttk.Separator(outer).pack(fill="x", pady=7)

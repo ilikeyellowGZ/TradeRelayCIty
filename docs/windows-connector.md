@@ -56,6 +56,8 @@ The connector runs MT5's required `get_workspace_info` pre-flight before its oth
 
 **Sign out and disconnect** in the Windows connector stops automatic sync and demo monitoring, revokes that device's pairing on the website, and removes the saved device and MT5 credentials. A running sync or demo cycle must finish first. If the website is unreachable, automatic activity stays off and the connector keeps the device credential so sign-out can be retried; the device can also be revoked from **Accounts** on the website. The website's **Sign out** button ends the browser session separately. Neither action closes open MT5 positions.
 
+On **Accounts**, a revoked device also has a **Delete** option. Confirming permanently removes its paired account snapshots, saved strategies, settings, and connection events. Any LIVE validation that cites its DEMO account is cleared. The owner activity timeline retains a record of the deletion.
+
 Pairing and snapshot upload are source-implemented and locally tested; the public-account revision still needs a hosted two-user check. Open-position field mapping has only synthetic test coverage because the local terminal currently reports no open positions. The guarded DEMO order path and its UI controls are restored in source, but no broker demo fill has been verified. Closing the connector stops local work but does not close MT5 positions.
 
 ## Guarded demo bot status

@@ -619,6 +619,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .assistant-message-role, .assistant-mode-label, .assistant-citations { color: var(--text-muted); }
 .assistant-citations code, .assistant-citations a { border-color: var(--border); color: var(--text); background: var(--surface); }
 .assistant-composer textarea { color: var(--text); }
+.field-hint { display: block; color: var(--text-muted); font-size: 12px; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
 .assistant-send-button { border-radius: 999px; color: #041e42; background: var(--cream-100); }
 .theme-toggle:focus-visible, .pill-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 :root[data-theme="light"] .sidebar { color: var(--text); background: rgb(255 255 255 / 88%); box-shadow: 0 10px 34px rgb(4 30 66 / 12%), inset 0 1px #fff; }

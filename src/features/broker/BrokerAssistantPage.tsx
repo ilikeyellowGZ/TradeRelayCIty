@@ -64,14 +64,14 @@ export function BrokerAssistantPage({ onOpenAccounts }: { onOpenAccounts: () => 
     {error && <p role="alert" className="broker-error">{error}</p>}
     <div className="panel broker-panel broker-assistant-panel">
       {loading ? <p role="status">Loading MT5 accounts…</p> : accounts.length === 0 ? <div className="broker-empty"><h2>No broker snapshot yet</h2><p>Pair the Windows connector and sync an MT5 account first.</p></div> : <>
-        <label htmlFor="broker-assistant-account">Account snapshot</label>
-        <select id="broker-assistant-account" value={selected} onChange={(event) => { setSelected(event.target.value); setAnswer(null) }}>
+        <label htmlFor="broker-assistant-account">Account snapshot<small className="field-hint">[Choose the saved MT5 account you want to ask about.]</small></label>
+        <select id="broker-assistant-account" aria-label="Account snapshot" aria-description="Choose the saved MT5 account you want to ask about." value={selected} onChange={(event) => { setSelected(event.target.value); setAnswer(null) }}>
           {accounts.map((account) => <option key={account.id} value={account.id}>{account.name ? `${account.name} · ` : ''}{account.broker} · {account.server} · {account.environment} · {account.login}</option>)}
         </select>
         <p className="broker-assistant-time">{chosen?.observedAt ? `Observed ${new Date(chosen.observedAt).toLocaleString()}${chosen.stale ? ' · Stale snapshot' : ''}` : 'No observation time available'}</p>
         <form onSubmit={(event) => void ask(event)}>
-          <label htmlFor="broker-assistant-question">Your question</label>
-          <textarea id="broker-assistant-question" maxLength={500} rows={3} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What is my current account balance?" />
+          <label htmlFor="broker-assistant-question">Your question<small className="field-hint">[Ask about the account’s saved balance, positions, or other snapshot values.]</small></label>
+          <textarea id="broker-assistant-question" aria-label="Your question" aria-description="Ask about the account’s saved balance, positions, or other snapshot values." maxLength={500} rows={3} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What is my current account balance?" />
           <AiQuestionOption capability={aiCapability} checked={useAi} busy={busy} onChange={setUseAi} />
           <button className="pill-button pill-button--primary" type="submit" disabled={busy || !question.trim()}>{busy ? 'Checking snapshot…' : 'Ask about snapshot'}</button>
         </form>

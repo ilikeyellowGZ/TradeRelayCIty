@@ -30,6 +30,9 @@
 .broker-device-list span, .broker-device-list small { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .broker-device-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .broker-device-actions button:first-child { border-color: var(--negative); color: var(--negative); }
+.broker-device-list .broker-device-delete-trigger { border-color: var(--negative); color: var(--negative); }
+.broker-device-delete-confirm { flex: 1 0 100%; display: grid; gap: 12px; }
+.broker-device-delete-confirm p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 .broker-device-events { flex: 1 0 100%; display: grid; gap: 6px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-raised); }
 .broker-device-events p { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
 .broker-ai-option { display: flex; align-items: flex-start; gap: 10px; color: var(--text); font-size: 14px; cursor: pointer; }
