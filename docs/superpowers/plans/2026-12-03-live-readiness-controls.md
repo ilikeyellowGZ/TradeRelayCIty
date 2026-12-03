@@ -1,6 +1,6 @@
 # LIVE Account Readiness Controls Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add owner-scoped LIVE risk settings, explicit enable and pause controls, and a device-bound read-only policy endpoint while broker LIVE submission remains disabled.
 
@@ -41,9 +41,9 @@
 
 **Interfaces:** `parseLiveLimits(value: unknown): LiveLimits`; `evaluateLiveReadiness(account, controls, validation, now): LiveReadiness` with `ready`, `entryEnabled`, and `reasons`.
 
-- [ ] **Step 1: Write failing model tests.** Assert that absent controls and validation yield `entryEnabled=false`; 50/200/1000 basis points are accepted; zero, fractional, and over-ceiling settings are rejected; stale or future snapshots, revoked devices, and wrong account mode deny readiness; valid evidence plus enabled and unpaused controls permits `entryEnabled=true`.
-- [ ] **Step 2: Run `npm test -- --run apps/worker/src/broker/live-readiness.test.ts` and confirm the missing module fails.**
-- [ ] **Step 3: Add migration and pure model.** The tables use account IDs as primary keys and owner IDs for scoped queries. A validation row is not writable through owner or connector routes:
+- [x] **Step 1: Write failing model tests.** Assert that absent controls and validation yield `entryEnabled=false`; 50/200/1000 basis points are accepted; zero, fractional, and over-ceiling settings are rejected; stale or future snapshots, revoked devices, and wrong account mode deny readiness; valid evidence plus enabled and unpaused controls permits `entryEnabled=true`.
+- [x] **Step 2: Run `npm test -- --run apps/worker/src/broker/live-readiness.test.ts` and confirm the missing module fails.**
+- [x] **Step 3: Add migration and pure model.** The tables use account IDs as primary keys and owner IDs for scoped queries. A validation row is not writable through owner or connector routes:
 
 ```sql
 CREATE TABLE broker_live_controls (
@@ -70,8 +70,8 @@ CREATE TABLE broker_live_validation (
 ```
 
 `parseLiveLimits` accepts only the three exact integer keys and checks their ceilings. `evaluateLiveReadiness` denies unless the account is paired LIVE, snapshot age is 0–30 seconds, and the validation row has a DEMO order reference and positive verification timestamps. The route loads validation only when its referenced DEMO account belongs to the same owner and is actually DEMO. `entryEnabled` additionally requires `enabled=1` and `paused=0`.
-- [ ] **Step 4: Run the model tests and verify they pass.**
-- [ ] **Step 5: Commit only the migration and model files.** `git commit -m "feat: add live readiness policy model"`.
+- [x] **Step 4: Run the model tests and verify they pass.**
+- [x] **Step 5: Commit only the migration and model files.** `git commit -m "feat: add live readiness policy model"`.
 
 ### Task 2: Add owner and connector policy APIs
 
@@ -79,11 +79,11 @@ CREATE TABLE broker_live_validation (
 
 **Interfaces:** `GET/PUT /api/broker/accounts/:id/live-controls`; `POST /api/broker/accounts/:id/live-controls/{enable,pause,resume,disable}`; `GET /api/connector/live/controls?accountId=...`.
 
-- [ ] **Step 1: Add route tests.** Extend `SqliteD1` to apply migration 0018. Pair one LIVE account through the existing test harness. Verify defaults are disabled and paused; DEMO and foreign account IDs return 404; invalid or loose limits return 400; owner can save stricter limits; enable returns 409 without validation; pause succeeds and takes effect immediately; connector token for another account returns 403; revoked token returns 401. Insert a synthetic validation row only inside tests, then confirm exact broker/server/login confirmation is required to enable and the connector policy returns `entryEnabled=true` only while fresh and unpaused.
-- [ ] **Step 2: Run `npm test -- --run apps/worker/src/broker/routes.test.ts` and confirm the new route test fails with 404.**
-- [ ] **Step 3: Implement routes with existing owner-cookie and device-token middleware.** Query a LIVE account with `a.id=? AND a.owner_id=?` and an unrevoked device for owner requests. For the connector route, require `a.id=? AND a.owner_id=? AND a.device_id=? AND a.environment='LIVE'`. Read policy and validation, call `evaluateLiveReadiness`, and set `cache-control: no-store`. Keep a missing policy as the disabled default. PUT accepts only `parseLiveLimits` output and preserves enabled/paused state. Enable requires the exact current broker, server, and login strings in the body plus readiness; pause sets `paused=1`; resume requires enabled and readiness; disable sets `enabled=0,paused=1`. Return 404 for foreign account IDs and 403 for a device bound to another account.
-- [ ] **Step 4: Run the focused route tests and `npm run build`.**
-- [ ] **Step 5: Commit only routes and tests.** `git commit -m "feat: add owner-scoped live policy routes"`.
+- [x] **Step 1: Add route tests.** Extend `SqliteD1` to apply migration 0018. Pair one LIVE account through the existing test harness. Verify defaults are disabled and paused; DEMO and foreign account IDs return 404; invalid or loose limits return 400; owner can save stricter limits; enable returns 409 without validation; pause succeeds and takes effect immediately; connector token for another account returns 403; revoked token returns 401. Insert a synthetic validation row only inside tests, then confirm exact broker/server/login confirmation is required to enable and the connector policy returns `entryEnabled=true` only while fresh and unpaused.
+- [x] **Step 2: Run `npm test -- --run apps/worker/src/broker/routes.test.ts` and confirm the new route test fails with 404.**
+- [x] **Step 3: Implement routes with existing owner-cookie and device-token middleware.** Query a LIVE account with `a.id=? AND a.owner_id=?` and an unrevoked device for owner requests. For the connector route, require `a.id=? AND a.owner_id=? AND a.device_id=? AND a.environment='LIVE'`. Read policy and validation, call `evaluateLiveReadiness`, and set `cache-control: no-store`. Keep a missing policy as the disabled default. PUT accepts only `parseLiveLimits` output and preserves enabled/paused state. Enable requires the exact current broker, server, and login strings in the body plus readiness; pause sets `paused=1`; resume requires enabled and readiness; disable sets `enabled=0,paused=1`. Return 404 for foreign account IDs and 403 for a device bound to another account.
+- [x] **Step 4: Run the focused route tests and `npm run build`.**
+- [x] **Step 5: Commit only routes and tests.** `git commit -m "feat: add owner-scoped live policy routes"`.
 
 ### Task 3: Show LIVE readiness in Risk Settings
 
@@ -91,20 +91,20 @@ CREATE TABLE broker_live_validation (
 
 **Interfaces:** The page reads `/api/broker/accounts` and `/api/broker/accounts/:id/live-controls`, then calls the owner policy routes from Task 2. It never sends an MT5 order.
 
-- [ ] **Step 1: Add a UI test.** Mock a LIVE account and disabled policy response. Assert the page shows broker/server/login, readiness reasons, three bounded numeric limits, a disabled Enable button while validation is missing, and an available Pause action only after enabling. Assert no order-submit control exists.
-- [ ] **Step 2: Run `npm test -- --run src/features/broker/LiveRiskPage.test.tsx` and confirm the missing component fails.**
-- [ ] **Step 3: Implement the page and mount it for the existing `Risk Settings` destination.** Use the current broker page's panel, label, button, and error patterns. Display `LIVE trading is paused` by default, keep reasons visible, require explicit broker/server/login confirmation before Enable, and show the last snapshot time. Save limits with integer basis points and never infer that a successful save armed trading. Refresh state after every mutation. Keep DEMO bot controls on the existing strategy page.
-- [ ] **Step 4: Run the UI test, the full Vitest suite, and `npm run build`.**
-- [ ] **Step 5: Commit only UI files.** `git commit -m "feat: show account-specific live readiness"`.
+- [x] **Step 1: Add a UI test.** Mock a LIVE account and disabled policy response. Assert the page shows broker/server/login, readiness reasons, three bounded numeric limits, a disabled Enable button while validation is missing, and an available Pause action only after enabling. Assert no order-submit control exists.
+- [x] **Step 2: Run `npm test -- --run src/features/broker/LiveRiskPage.test.tsx` and confirm the missing component fails.**
+- [x] **Step 3: Implement the page and mount it for the existing `Risk Settings` destination.** Use the current broker page's panel, label, button, and error patterns. Display `LIVE trading is paused` by default, keep reasons visible, require explicit broker/server/login confirmation before Enable, and show the last snapshot time. Save limits with integer basis points and never infer that a successful save armed trading. Refresh state after every mutation. Keep DEMO bot controls on the existing strategy page.
+- [x] **Step 4: Run the UI test, the full Vitest suite, and `npm run build`.**
+- [x] **Step 5: Commit only UI files.** `git commit -m "feat: show account-specific live readiness"`.
 
 ### Task 4: Verify the paused boundary and document the next slice
 
 **Files:** Modify `docs/windows-connector.md` and this plan's completion checkboxes only.
 
-- [ ] **Step 1: Run all TypeScript tests and the Python connector suite.** Commands: `npm test -- --run`; `$env:PYTHONPATH='connector'; & connector/.venv/Scripts/python.exe -m unittest discover -s connector/tests -q`.
-- [ ] **Step 2: Verify schema locally.** Run `npx wrangler d1 migrations apply traderelaycity --config wrangler.jsonc --local`; expected: migration 0018 applies without changing existing account rows. Confirm new accounts have no policy row and evaluate to disabled/paused.
-- [ ] **Step 3: Update `docs/windows-connector.md` to explain that this slice adds LIVE readiness and pause controls but does not enable connector LIVE submission.** Document the next slice: connector policy check immediately before send, server command ledger, broker history/risk baselines, and guarded LIVE execution.
-- [ ] **Step 4: Run `git diff --check` and commit documentation.** `git commit -m "docs: record live readiness boundary"`.
+- [x] **Step 1: Run all TypeScript tests and the Python connector suite.** Commands: `npm test -- --run`; `$env:PYTHONPATH='connector'; & connector/.venv/Scripts/python.exe -m unittest discover -s connector/tests -q`.
+- [x] **Step 2: Verify schema locally.** Run `npx wrangler d1 migrations apply traderelaycity --config wrangler.jsonc --local`; expected: migration 0018 applies without changing existing account rows. Confirm new accounts have no policy row and evaluate to disabled/paused.
+- [x] **Step 3: Update `docs/windows-connector.md` to explain that this slice adds LIVE readiness and pause controls but does not enable connector LIVE submission.** Document the next slice: connector policy check immediately before send, server command ledger, broker history/risk baselines, and guarded LIVE execution.
+- [x] **Step 4: Run `git diff --check` and commit documentation.** `git commit -m "docs: record live readiness boundary"`.
 
 ## Follow-on implementation plans
 
