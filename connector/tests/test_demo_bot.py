@@ -207,8 +207,14 @@ class DemoBotTests(unittest.TestCase):
                     args = (Cloud(), "T" * 43, "http://127.0.0.1:22346/mcp", "key", journal)
                     self.assertEqual(asyncio.run(run_demo_cycle(*args, False)).status, "ready")
                     self.assertEqual(broker.sent, [])
+                    broker.tools = {}
+                    with self.assertRaisesRegex(DemoBotBlocked, "demo order tool is unavailable"):
+                        asyncio.run(run_demo_cycle(*args, True))
+                    self.assertFalse(journal.unresolved())
+                    broker.tools = {"trade_send_market_order": {}}
                     self.assertEqual(asyncio.run(run_demo_cycle(*args, True)).status, "filled")
                     self.assertEqual(len(broker.sent), 1)
+                    self.assertFalse(broker._send_authorized)
                     self.assertEqual(asyncio.run(run_demo_cycle(*args, True)).status, "hold")
                     self.assertEqual(len(broker.sent), 1)
             finally:
