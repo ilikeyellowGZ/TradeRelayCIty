@@ -1,6 +1,6 @@
 # MT5 demo bot test
 
-> Current status: broker order execution is disabled. The connector's demo-order controls remain disabled and its send-order tool is blocked. This document records the earlier guarded demo-bot design and historical validation; use the simulated CSV options research workflow in [options-research.md](options-research.md).
+> Current status: the guarded EURUSD DEMO order path is restored in source. It starts unarmed, and no real broker demo fill or protective stop has been verified. LIVE orders remain disabled. The separate [CSV options research workflow](options-research.md) remains simulated.
 
 The Windows connector has a guarded, local EURUSD demo bot. The website Trading page lets you save account-bound variants of its sweep/displacement/FVG setup and activate one. AI can draft the bounded settings from your description; you review, save, and activate the result. The connector checks fully closed M15 and H1 bars against the active setup, asks the configured Worker AI provider to approve an exact candidate, and sizes a market order using MT5's account-currency profit and margin calculations. The AI cannot choose a different symbol, side, entry, stop, target, or volume. The local risk engine makes the final decision.
 
@@ -10,7 +10,7 @@ The Windows connector has a guarded, local EURUSD demo bot. The website Trading 
 2. In MT5, open **Tools > Options > MCP**, enable the internal server, and copy the local address and API key into the connector. Keep the MCP address on `127.0.0.1`. In **Tools > Options > AI Assistant**, set **Trading** to allow trades for the demo test; MT5 can also require confirmation, but an unattended bot cycle may time out while waiting for it. The terminal itself decides whether MCP trade tools may run.
 3. Pair the connector from the signed-in website and sync one snapshot. The Worker must have migrations `0013_broker_demo_decisions.sql` and `0016_broker_demo_strategies.sql` applied and a supported `AI_PROVIDER`/`AI_MODEL` with its server-side key configured.
 4. On the website, open **Trading**. Select the paired DEMO account. Describe your setup and click **Draft with AI**, or fill the four rule fields manually. Review the settings, click **Save strategy draft**, then **Activate** under Saved strategies. AI drafting can only adjust the supported EURUSD sweep/FVG template; unsupported ideas are not executable.
-5. Install the latest connector download from the website. Click **Run one demo bot cycle** with the arm checkbox clear. This reads data and checks the active strategy. `HOLD` means no complete setup or no active strategy; `READY` means the candidate passed checks but no order was sent.
+5. Install the latest connector build. After a successful DEMO connection check or paired snapshot sync, click **Run one demo bot cycle** with the arm checkbox clear. This reads data and checks the active strategy. `HOLD` means no complete setup or no active strategy; `READY` means the candidate passed checks but no order was sent.
 6. For an order test, select **Arm EURUSD DEMO orders for this session** and click **Run one demo bot cycle**. To keep checking while the connector stays open, select **Run the demo bot every 15 minutes while armed**. Both checkboxes reset when the app closes.
 
 From the source checkout, PowerShell can run a dry cycle with:

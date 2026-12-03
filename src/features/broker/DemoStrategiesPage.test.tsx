@@ -22,6 +22,21 @@ it('shows a paired LIVE account as read only without DEMO strategy controls', as
   expect(fetchMock).toHaveBeenCalledTimes(1)
 })
 
+it('explains that selected DEMO drafts require connector arming for orders', async () => {
+  fetchMock.mockImplementation(async (url: string) => ({
+    ok: true,
+    json: async () => url === '/api/broker/accounts' ? { accounts: [{ id: 'demo-1', broker: 'FxPro', server: 'MT5 Demo', login: '12345', environment: 'DEMO', observedAt: '2026-12-03T10:00:00.000Z', stale: false }] }
+      : url.endsWith('/research-selection') ? { selection: null } : { strategies: [] },
+  }))
+
+  render(<DemoStrategiesPage />)
+
+  expect(await screen.findByRole('heading', { name: 'Saved strategies' })).toBeTruthy()
+  expect(screen.getByText(/selecting a draft does not place an order/i)).toBeTruthy()
+  expect(screen.getByText(/arm the windows connector/i)).toBeTruthy()
+  expect(screen.getByText(/live entries remain disabled/i)).toBeTruthy()
+})
+
 it('shows all twelve research strategies and HOLD without a paired DEMO account', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({ accounts: [] }) })
 

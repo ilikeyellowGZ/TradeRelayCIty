@@ -2,7 +2,7 @@
 
 > This initial four-strategy handover is superseded by [the full selector and CSV research guide](listed-options-research.md).
 
-TradeRelayCity's **Bots & Strategies** page replays one selected strategy in the browser against imported closed underlying candles and historical options quotes. The default is `HOLD`. The research runner has no broker API call. The Windows connector's order controls are disabled; its account snapshot sync remains read only.
+TradeRelayCity's **Bots & Strategies** page replays one selected strategy in the browser against imported closed underlying candles and historical options quotes. The default is `HOLD`. The research runner has no broker API call. The separate Windows connector can attempt guarded EURUSD DEMO orders only after session arming; its account snapshot sync remains read only and LIVE orders remain disabled.
 
 The four runnable choices are the existing ICT sweep/FVG baseline (`ict_baseline_v1`, v0.1.0), 50 EMA Pullback (`ema50_pullback_v1`, v1.0.0), Breakout and Retest (`breakout_retest_v1`, v1.0.0), and Daily RSI Divergence (`daily_rsi_divergence_v1`, v1.0.0). The three newer setups implement the mechanical rules supplied for this project, inspired by [Andrew Rul's strategy article](https://medium.com/@rul.a/the-best-trading-strategies-i-always-use-in-my-practice-02d66d758e9d). They make no profitability claim.
 

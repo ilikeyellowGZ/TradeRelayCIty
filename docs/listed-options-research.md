@@ -1,6 +1,6 @@
 # Simulated listed-options strategy research
 
-The dashboard's **Bots & Strategies** route keeps HOLD selected by default. The strategy library ranks twelve research choices by chart-interval fit or complexity. The options lab replays imported files locally in the browser; the Python CSV runner supports the same named choices plus the separate ICT baseline. Neither path sends an options order or writes to MT5. MT5 sync is read-only and the connector's broker-order controls are disabled.
+The dashboard's **Bots & Strategies** route keeps HOLD selected by default. The strategy library ranks twelve research choices by chart-interval fit or complexity. The options lab replays imported files locally in the browser; the Python CSV runner supports the same named choices plus the separate ICT baseline. Neither path sends an options order or writes to MT5. MT5 sync is read only. A separately armed connector can attempt guarded EURUSD DEMO orders; LIVE orders remain disabled.
 
 For a paired DEMO account, **Review on account** opens a confirmation with the strategy's signal, stop, exit, required data, and exact account identity. **Confirm selection** stores one website review choice for that account and displays it in an account card after refresh. **Close strategy** removes that choice. This is separate from **Select for backtest** and from saved EURUSD DEMO drafts; it does not start a bot or close a broker position.
 

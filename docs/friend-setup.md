@@ -1,6 +1,6 @@
 # Set up your TradeRelayCity workspace
 
-TradeRelayCity uses the shared website at [traderelaycity.service-heyywebb.workers.dev](https://traderelaycity.service-heyywebb.workers.dev). Each person creates their own account and pairs their own Windows connector to their own MT5 terminal. The website shows read-only MT5 snapshots. Broker orders are disabled; strategy and options trades run only in the simulated CSV research lab.
+TradeRelayCity uses the shared website at [traderelaycity.service-heyywebb.workers.dev](https://traderelaycity.service-heyywebb.workers.dev). Each person creates their own account and pairs their own Windows connector to their own MT5 terminal. The website shows read-only MT5 snapshots. The separately armed Windows connector can attempt guarded EURUSD DEMO orders; LIVE orders are disabled. Listed-options trades remain in the simulated CSV research lab.
 
 1. Open the TradeRelayCity website and choose **Create your account**. Enter your name, username, and a password with at least 12 characters. No email address is needed.
 2. Save the eight recovery codes shown after signup in a password manager or another private place. They are shown only once. A code can reset your password if you forget it. If you lose both your password and codes, the account cannot be recovered automatically. Sign in on the website after saving the codes.
@@ -11,4 +11,4 @@ TradeRelayCity uses the shared website at [traderelaycity.service-heyywebb.worke
 
 The website account and MT5 login are separate. Never enter your broker password into TradeRelayCity. In the workspace, open **Security** to replace your recovery codes using your current password; new codes invalidate every old code. If the connector reports HTTP 401, copy the current terminal Bearer key from MT5 again without the `Bearer ` prefix. A stale snapshot or disconnected status means the displayed values are not current.
 
-Your PC, connector, and MT5 must remain running for snapshot updates. Sleep, reboot, logout, a closed terminal, or loss of internet pauses them. Closing the connector does not close any MT5 positions. Snapshot sync does not submit orders. The simulated options research input requirements are in [options-research.md](options-research.md).
+Your PC, connector, and MT5 must remain running for snapshot updates and DEMO bot cycles. Sleep, reboot, logout, a closed terminal, or loss of internet pauses them. Closing the connector does not close any MT5 positions. Snapshot sync does not submit orders. To inspect the DEMO setup without an order, leave the arm box clear and select **Run one demo bot cycle**; see [demo-bot.md](demo-bot.md) before arming. The simulated options research input requirements are in [options-research.md](options-research.md).

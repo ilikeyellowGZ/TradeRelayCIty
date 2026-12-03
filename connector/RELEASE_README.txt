@@ -24,6 +24,8 @@ TradeRelayCity Connector for Windows - MT5 snapshots and guarded DEMO bot
 The bot requires a closed-bar strategy setup, server AI approval, current
 broker quote, verified positive loss and margin calculations, order check,
 risk-sized volume, and a protective stop. It allows one entry per UTC day.
+Snapshot sync and connection checks never send an order. LIVE account orders
+are disabled; only a separately armed EURUSD DEMO cycle can submit.
 No condition guarantees an order will be placed. Check MT5 Trade and History
 for broker-confirmed results and stop protection. If the connector reports
 UNKNOWN, inspect MT5 before trying again. Closing the connector does not
