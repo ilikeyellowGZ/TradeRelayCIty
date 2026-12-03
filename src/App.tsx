@@ -13,6 +13,7 @@ import { ScoreboardChart } from './components/ScoreboardChart'
 import { AssistantPage } from './components/AssistantPage'
 import { TradeHistoryPage } from './features/trade-history/TradeHistoryPage'
 import { BrokerPage } from './features/broker/BrokerPage'
+import { LiveRiskPage } from './features/broker/LiveRiskPage'
 import { BrokerAssistantPage } from './features/broker/BrokerAssistantPage'
 import { OptionsResearchPage } from './features/broker/OptionsResearchPage'
 import { DemoStrategiesPage } from './features/broker/DemoStrategiesPage'
@@ -425,6 +426,9 @@ function App() {
           </> : active === 'Security' ? <>
             <div className="page-intro page-intro--simple"><div><div className="overline"><span className="overline-line" />YOUR ACCOUNT</div><h1>Security<span className="title-period">.</span></h1><p className="page-subtitle">Keep a private way back into your workspace.</p></div></div>
             <RecoveryCodesPanel />
+          </> : active === 'Risk Settings' ? <>
+            <LiveRiskPage />
+            <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>LIVE POLICY <i /> BROKER ORDERS UNAVAILABLE</span><span>Built for clarity.</span></footer>
           </> : brokerPage ? <>
             <BrokerPage focus={active === 'Positions' ? 'positions' : 'accounts'} />
             <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>MT5 SNAPSHOTS <i /> DEMO BOT IN CONNECTOR</span><span>Built for clarity.</span></footer>

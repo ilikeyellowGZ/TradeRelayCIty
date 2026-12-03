@@ -1,0 +1,123 @@
+import { useEffect, useState } from 'react'
+import { RefreshCw, ShieldCheck } from 'lucide-react'
+import './broker.css'
+
+type LiveAccount = { id: string; broker: string; server: string; login: string; environment: 'LIVE'; observedAt: string | null }
+type LiveControls = { enabled: boolean; paused: boolean; maxRiskBps: number; maxDailyLossBps: number; maxDrawdownBps: number }
+type LiveState = { account: LiveAccount; controls: LiveControls; readiness: { ready: boolean; entryEnabled: boolean; reasons: string[] } }
+type LimitKey = 'maxRiskBps' | 'maxDailyLossBps' | 'maxDrawdownBps'
+const limitFields: { key: LimitKey; label: string; ceiling: number }[] = [
+  { key: 'maxRiskBps', label: 'Maximum risk per trade (basis points)', ceiling: 50 },
+  { key: 'maxDailyLossBps', label: 'Maximum daily loss (basis points)', ceiling: 200 },
+  { key: 'maxDrawdownBps', label: 'Maximum drawdown (basis points)', ceiling: 1000 },
+]
+
+async function readJson<T>(response: Response): Promise<T> {
+  const data = await response.json() as T & { error?: string }
+  if (!response.ok) throw new Error(data.error ?? `Request failed (${response.status}).`)
+  return data
+}
+
+export function LiveRiskPage() {
+  const [accounts, setAccounts] = useState<LiveAccount[]>([])
+  const [accountId, setAccountId] = useState('')
+  const [state, setState] = useState<LiveState | null>(null)
+  const [limits, setLimits] = useState<Record<LimitKey, string>>({ maxRiskBps: '50', maxDailyLossBps: '200', maxDrawdownBps: '1000' })
+  const [confirmation, setConfirmation] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadAccounts() {
+      try {
+        const data = await readJson<{ accounts: LiveAccount[] }>(await fetch('/api/broker/accounts', { cache: 'no-store' }))
+        if (!cancelled) {
+          const live = data.accounts.filter((account) => account.environment === 'LIVE')
+          setAccounts(live)
+          setAccountId((current) => live.some((account) => account.id === current) ? current : live[0]?.id ?? '')
+          setError('')
+        }
+      } catch (cause) { if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load broker accounts.') }
+      finally { if (!cancelled) setLoading(false) }
+    }
+    void loadAccounts()
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (!accountId) { setState(null); return }
+    let cancelled = false
+    let initialized = false
+    async function loadState() {
+      try {
+        const data = await readJson<LiveState>(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/live-controls`, { cache: 'no-store' }))
+        if (!cancelled) {
+          setState(data)
+          if (!initialized) {
+            setLimits({ maxRiskBps: String(data.controls.maxRiskBps), maxDailyLossBps: String(data.controls.maxDailyLossBps), maxDrawdownBps: String(data.controls.maxDrawdownBps) })
+            initialized = true
+          }
+          setError('')
+        }
+      } catch (cause) { if (!cancelled) { setState(null); setError(cause instanceof Error ? cause.message : 'Could not load LIVE controls.') } }
+    }
+    setState(null)
+    setConfirmation('')
+    setNotice('')
+    void loadState()
+    const timer = window.setInterval(() => void loadState(), 15_000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [accountId])
+
+  async function mutate(action: 'save' | 'enable' | 'pause' | 'resume' | 'disable') {
+    if (!state || busy) return
+    let body: Record<string, string | number> | undefined
+    if (action === 'save') {
+      const parsed = Object.fromEntries(limitFields.map(({ key }) => [key, Number(limits[key])])) as Record<LimitKey, number>
+      if (limitFields.some(({ key, ceiling }) => !/^\d+$/.test(limits[key]) || !Number.isSafeInteger(parsed[key]) || parsed[key] < 1 || parsed[key] > ceiling)) {
+        setError('Enter whole-number basis points within each listed maximum.')
+        return
+      }
+      body = parsed
+    } else if (action === 'enable') {
+      if (confirmation !== state.account.login) { setError('Type the exact LIVE login to confirm this account.'); return }
+      body = { broker: state.account.broker, server: state.account.server, login: state.account.login }
+    }
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const base = `/api/broker/accounts/${encodeURIComponent(state.account.id)}/live-controls`
+      const data = await readJson<LiveState>(await fetch(action === 'save' ? base : `${base}/${action}`, {
+        method: action === 'save' ? 'PUT' : 'POST',
+        headers: body ? { 'content-type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      }))
+      setState(data)
+      setLimits({ maxRiskBps: String(data.controls.maxRiskBps), maxDailyLossBps: String(data.controls.maxDailyLossBps), maxDrawdownBps: String(data.controls.maxDrawdownBps) })
+      setNotice(action === 'save' ? 'Limits saved. This did not enable trading.' : action === 'pause' ? 'LIVE policy paused.' : action === 'disable' ? 'LIVE policy disabled.' : action === 'resume' ? 'LIVE policy resumed.' : 'LIVE policy enabled for this account.')
+      if (action === 'enable') setConfirmation('')
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not update LIVE controls.') }
+    finally { setBusy(false) }
+  }
+
+  return <section className="broker-page live-risk-page" aria-labelledby="live-risk-title">
+    <div className="page-intro page-intro--simple broker-intro"><div><div className="overline"><span className="overline-line" />ACCOUNT CONTROLS</div><h1 id="live-risk-title">Risk settings<span className="title-period">.</span></h1><p className="page-subtitle">Set limits and control LIVE permission for each paired MT5 account.</p></div></div>
+    <div className="broker-state-note" role="note"><ShieldCheck size={19} /><span>LIVE broker orders remain unavailable in this connector release. Readiness and permission here do not submit an order.</span></div>
+    {error && <p className="broker-error" role="alert">{error}</p>}
+    {notice && <p className="live-risk-notice" role="status">{notice}</p>}
+    {loading ? <div className="panel broker-panel" role="status">Loading LIVE accounts…</div> : accounts.length === 0 ? <div className="panel broker-panel broker-empty"><h2>No paired LIVE account</h2><p>Pair your Windows connector and sync a LIVE MT5 account snapshot to configure its risk settings.</p></div> : <>
+      <label className="live-risk-account-select">LIVE account<select value={accountId} onChange={(event) => setAccountId(event.target.value)} disabled={busy}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.broker} · {account.server} · {account.login}</option>)}</select></label>
+      {state ? <article className="panel broker-account live-risk-card">
+        <div className="broker-account-top"><div><span className="eyebrow">LIVE ACCOUNT · {state.readiness.entryEnabled ? 'POLICY ENABLED' : state.controls.enabled ? 'POLICY PAUSED OR BLOCKED' : 'POLICY DISABLED'}</span><h2>{state.account.broker}</h2><p>{state.account.server} · Login {state.account.login}</p></div><span className={`live-risk-status${state.readiness.entryEnabled ? ' live-risk-status--ready' : ''}`}>{state.controls.paused ? 'LIVE trading is paused' : state.readiness.entryEnabled ? 'Policy enabled' : 'Entry blocked'}</span></div>
+        <p className="broker-observed">{state.account.observedAt ? `Snapshot observed ${new Date(state.account.observedAt).toLocaleString()}` : 'No account snapshot received.'}</p>
+        <div className="live-risk-section"><h3>Readiness</h3>{state.readiness.reasons.length ? <ul>{state.readiness.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : <p>Account checks passed. Permission still depends on the current connector release and broker state.</p>}</div>
+        <form className="live-risk-section" onSubmit={(event) => { event.preventDefault(); void mutate('save') }}><h3>Risk limits</h3><p>One basis point is 0.01% of account equity. These limits can only be tightened.</p><div className="live-risk-fields">{limitFields.map(({ key, label, ceiling }) => <label key={key}>{label}<input type="number" min="1" max={ceiling} step="1" required value={limits[key]} onChange={(event) => setLimits((current) => ({ ...current, [key]: event.target.value }))} disabled={busy} /><small>Maximum {ceiling} bps · {(ceiling / 100).toFixed(2)}%</small></label>)}</div><button className="pill-button pill-button--secondary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save limits'}</button></form>
+        <div className="live-risk-section"><h3>LIVE permission</h3><p>Changes apply only to {state.account.broker} · {state.account.server} · {state.account.login}.</p>{!state.controls.enabled ? <><label className="live-risk-confirm">Type login {state.account.login} to confirm<input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" disabled={busy || !state.readiness.ready} /></label><button className="pill-button pill-button--primary" type="button" onClick={() => void mutate('enable')} disabled={busy || !state.readiness.ready || confirmation !== state.account.login}>Enable LIVE trading</button></> : <div className="live-risk-actions">{state.controls.paused ? <button className="pill-button pill-button--primary" type="button" onClick={() => void mutate('resume')} disabled={busy || !state.readiness.ready}>Resume LIVE trading</button> : <button className="pill-button pill-button--secondary" type="button" onClick={() => void mutate('pause')} disabled={busy}>Pause LIVE trading</button>}<button className="pill-button pill-button--secondary" type="button" onClick={() => void mutate('disable')} disabled={busy}>Disable LIVE trading</button></div>}</div>
+      </article> : <div className="panel broker-panel" role="status"><RefreshCw size={18} aria-hidden="true" /> Loading account controls…</div>}
+    </>}
+  </section>
+}

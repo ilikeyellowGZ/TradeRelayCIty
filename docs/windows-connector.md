@@ -2,6 +2,8 @@
 
 The source package is in `connector/`. It provides a Tk setup window, protected local configuration, Windows Credential Manager storage, a SQLite command journal, per-user pairing, read-only MT5 snapshot upload, and a separately armed EURUSD DEMO bot. LIVE order submission is disabled. The guarded demo path is documented in [MT5 demo bot test](demo-bot.md).
 
+The website now has account-specific LIVE Risk Settings. Each paired LIVE account starts disabled and paused, with limits no higher than 0.5% per trade, 2% daily loss, and 10% drawdown. The page shows the exact broker/server/login, snapshot freshness, and missing readiness checks. Saving limits does not enable trading. Enable requires a verified DEMO fill with protective stop and matching broker history, LIVE tool checks, operator review, a recent snapshot, and the owner's explicit account confirmation. The Windows connector still has no LIVE order path in this release. The next implementation slice adds a server command ledger, connector policy check immediately before send, broker history and risk baselines, guarded execution, and unknown-outcome reconciliation.
+
 ## Build
 
 Use Windows PowerShell, Node.js, and Python 3.14 x64 (the current build was produced with Python 3.14.5). Install the repository's npm dependencies first:

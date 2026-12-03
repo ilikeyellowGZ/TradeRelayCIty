@@ -61,6 +61,27 @@
 .broker-profit { color: var(--positive); }
 .broker-loss { color: var(--negative); }
 .broker-footer { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 12px; }
+.live-risk-page { max-width: 1100px; }
+.live-risk-account-select, .live-risk-fields label, .live-risk-confirm { display: grid; gap: 8px; color: var(--text); font-size: 14px; font-weight: 650; }
+.live-risk-account-select { max-width: 520px; }
+.live-risk-page :is(select, input) { min-height: 48px; width: 100%; min-width: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: var(--surface-raised); font: inherit; }
+.live-risk-page :is(select, input):focus-visible, .live-risk-page button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.live-risk-page :is(select, input):disabled { opacity: .6; }
+.live-risk-notice { margin: 0; padding: 16px; border: 1px solid var(--positive); border-radius: 16px; color: var(--positive); background: var(--surface); }
+.live-risk-card { gap: 20px; }
+.live-risk-card h2 { margin: 8px 0 4px; font-size: 32px; letter-spacing: -.04em; }
+.live-risk-status { align-self: start; padding: 8px 12px; border: 1px solid var(--warning); border-radius: 999px; color: var(--warning); font-size: 12px; font-weight: 650; }
+.live-risk-status--ready { border-color: var(--positive); color: var(--positive); }
+.live-risk-section { display: grid; justify-items: start; gap: 16px; margin: 0; padding: 20px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface-raised); }
+.live-risk-section h3, .live-risk-section p { margin: 0; }
+.live-risk-section h3 { font-size: 20px; }
+.live-risk-section p, .live-risk-section li { color: var(--text-muted); font-size: 14px; line-height: 1.6; }
+.live-risk-section ul { display: grid; gap: 8px; margin: 0; padding-left: 20px; }
+.live-risk-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 100%; }
+.live-risk-fields small { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.live-risk-confirm { width: min(100%, 420px); }
+.live-risk-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.live-risk-page .pill-button:disabled { opacity: .5; cursor: not-allowed; }
 .assistant-source-switch { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; padding: 5px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
 .assistant-source-switch button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; color: var(--text-muted); background: transparent; cursor: pointer; }
 .assistant-source-switch button[aria-pressed="true"] { color: var(--navy-950); background: var(--cream-100); font-weight: 650; }
@@ -78,6 +99,7 @@
 .broker-answer small { color: var(--text-muted); font-size: 12px; }
 @media (max-width: 900px) { .broker-grid { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .broker-panel, .broker-account { padding: 20px; } .broker-intro { align-items: flex-start; flex-direction: column; } .broker-refresh { align-self: flex-start; } .broker-code-box code { font-size: 16px; letter-spacing: .02em; } .assistant-source-switch { display: flex; width: 100%; max-width: 370px; flex-wrap: nowrap; } .assistant-source-switch button { flex: 1 1 0; padding-inline: 7px; font-size: 13px; white-space: nowrap; } .broker-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .broker-account-top { flex-direction: column; } .broker-state-note { padding: 16px; } }
+@media (max-width: 600px) { .live-risk-fields { grid-template-columns: 1fr; } .live-risk-section { padding: 16px; } .live-risk-card h2 { font-size: 24px; } }
 .strategy-page { max-width: 1320px; }
 .strategy-catalog { display: grid; gap: 16px; padding: 32px; }
 .strategy-catalog > p { margin: 0; color: var(--text-muted); line-height: 1.6; }
