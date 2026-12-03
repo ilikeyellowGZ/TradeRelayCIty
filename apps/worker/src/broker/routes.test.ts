@@ -26,6 +26,7 @@ class SqliteD1 {
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0013_broker_demo_decisions.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0016_broker_demo_strategies.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0017_broker_research_selections.sql', import.meta.url), 'utf8'))
+    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0018_broker_live_controls.sql', import.meta.url), 'utf8'))
   }
 
   prepare(sql: string) {
@@ -59,6 +60,57 @@ const snapshot = () => ({
 })
 
 describe('connector pairing and snapshots', () => {
+  it('keeps LIVE policy owner-scoped, paused by default, and bound to one connector', async () => {
+    const { db, request, ownerHeaders } = setup()
+    async function pairedAccount(environment: 'DEMO' | 'LIVE', login: string) {
+      const codeResponse = await request('/api/broker/pairing-codes', { method: 'POST', headers: ownerHeaders, body: '{}' })
+      const { code } = await codeResponse.json() as { code: string }
+      const pair = await request('/api/connector/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: `${environment} PC` }) })
+      const { token, deviceId } = await pair.json() as { token: string; deviceId: string }
+      const current = snapshot()
+      current.account.environment = environment
+      current.account.login = login
+      await request('/api/connector/snapshot', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(current) })
+      const { accounts } = await request('/api/broker/accounts', { headers: ownerHeaders }).then((response) => response.json()) as { accounts: Array<{ id: string; login: string }> }
+      return { accountId: accounts.find((account) => account.login === login)!.id, token, deviceId }
+    }
+
+    const live = await pairedAccount('LIVE', '67890')
+    const basePath = `/api/broker/accounts/${live.accountId}/live-controls`
+    const connectorPath = `/api/connector/live/controls?accountId=${live.accountId}`
+    const liveHeaders = { authorization: `Bearer ${live.token}` }
+    expect((await request(basePath, { headers: { ...ownerHeaders, cookie: 'session=other' } })).status).toBe(404)
+    expect((await request(connectorPath)).status).toBe(401)
+    const initial = await request(basePath, { headers: ownerHeaders }).then((response) => response.json()) as { controls: { enabled: boolean; paused: boolean }; readiness: { entryEnabled: boolean; reasons: string[] } }
+    expect(initial.controls).toMatchObject({ enabled: false, paused: true })
+    expect(initial.readiness.entryEnabled).toBe(false)
+    expect(initial.readiness.reasons).toContain('Verified DEMO fill and LIVE broker readiness are pending.')
+    expect((await request(basePath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ maxRiskBps: 51, maxDailyLossBps: 200, maxDrawdownBps: 1000 }) })).status).toBe(400)
+    expect((await request(basePath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ maxRiskBps: 10, maxDailyLossBps: 100, maxDrawdownBps: 500 }) })).status).toBe(200)
+    expect((await request(`${basePath}/enable`, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '67890' }) })).status).toBe(409)
+
+    const demo = await pairedAccount('DEMO', '12345')
+    expect((await request(`/api/broker/accounts/${demo.accountId}/live-controls`, { headers: ownerHeaders })).status).toBe(404)
+    expect((await request(connectorPath, { headers: { authorization: `Bearer ${demo.token}` } })).status).toBe(403)
+    const now = Date.now()
+    db.sqlite.prepare('INSERT INTO broker_live_validation(account_id,owner_id,demo_account_id,demo_order_reference,stop_verified_at,history_reconciled_at,live_tools_verified_at,operator_reviewed_at,operator_user_id) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(live.accountId, 'owner-a', live.accountId, 'DEMO-123', now - 60_000, now - 60_000, now - 60_000, now - 30_000, 'owner-a')
+    expect((await request(`${basePath}/enable`, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '67890' }) })).status).toBe(409)
+    db.sqlite.prepare('UPDATE broker_live_validation SET demo_account_id=? WHERE account_id=?').run(demo.accountId, live.accountId)
+    expect((await request(`${basePath}/enable`, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ broker: 'FxPro', server: 'FxPro-MT5 Demo', login: 'wrong' }) })).status).toBe(409)
+    expect((await request(`${basePath}/enable`, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ broker: 'FxPro', server: 'FxPro-MT5 Demo', login: '67890' }) })).status).toBe(200)
+    const enabled = await request(connectorPath, { headers: liveHeaders }).then((response) => response.json()) as { controls: { maxRiskBps: number }; readiness: { entryEnabled: boolean } }
+    expect(enabled.controls.maxRiskBps).toBe(10)
+    expect(enabled.readiness.entryEnabled).toBe(true)
+    expect((await request(`${basePath}/pause`, { method: 'POST', headers: ownerHeaders })).status).toBe(200)
+    expect((await request(connectorPath, { headers: liveHeaders }).then((response) => response.json()) as { readiness: { entryEnabled: boolean } }).readiness.entryEnabled).toBe(false)
+    expect((await request(`${basePath}/resume`, { method: 'POST', headers: ownerHeaders })).status).toBe(200)
+    db.sqlite.prepare('UPDATE broker_snapshots SET observed_at=? WHERE account_id=?').run(new Date(now - 60_000).toISOString(), live.accountId)
+    expect((await request(connectorPath, { headers: liveHeaders }).then((response) => response.json()) as { readiness: { entryEnabled: boolean } }).readiness.entryEnabled).toBe(false)
+    expect((await request(`/api/broker/devices/${live.deviceId}`, { method: 'DELETE', headers: ownerHeaders })).status).toBe(200)
+    expect((await request(connectorPath, { headers: liveHeaders })).status).toBe(401)
+  })
+
   it('stores one website review selection for an owned paired DEMO account', async () => {
     const { request, ownerHeaders } = setup()
     const codeResponse = await request('/api/broker/pairing-codes', { method: 'POST', headers: ownerHeaders, body: '{}' })

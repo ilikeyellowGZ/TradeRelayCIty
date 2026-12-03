@@ -8,6 +8,7 @@ import { normalizeDemoDecisionRequest } from './demo-decision'
 import { normalizeDemoStrategy } from './strategy'
 import { draftDemoStrategy } from './strategy-draft'
 import { strategyCatalog } from '../../../../src/features/broker/strategyCatalog'
+import { DEFAULT_LIVE_CONTROLS, evaluateLiveReadiness, parseLiveLimits, type LiveControls, type LiveValidation } from './live-readiness'
 
 type Bindings = { DB: D1Database; APP_BASE_URL?: string; BETTER_AUTH_SECRET?: string } & BrokerAiEnv
 type Variables = { ownerId: string; deviceId: string; deviceOwnerId: string }
@@ -20,6 +21,33 @@ const researchStrategyIds = new Set(strategyCatalog.map((strategy) => strategy.b
 async function pairedDemoAccount(db: D1Database, ownerId: string, accountId: string): Promise<boolean> {
   const account = await db.prepare("SELECT a.id FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id AND d.revoked_at IS NULL WHERE a.id=? AND a.owner_id=? AND a.environment='DEMO'").bind(accountId, ownerId).first()
   return account !== null
+}
+
+type LiveAccountRow = { id: string; broker: string; server: string; login: string; environment: string; observedAt: string | null }
+type LiveControlsRow = { enabled: number; paused: number; maxRiskBps: number; maxDailyLossBps: number; maxDrawdownBps: number }
+
+async function pairedLiveAccount(db: D1Database, ownerId: string, accountId: string, deviceId?: string): Promise<LiveAccountRow | null> {
+  const sql = "SELECT a.id,a.broker,a.server,a.login,a.environment,s.observed_at AS observedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id AND d.revoked_at IS NULL LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.id=? AND a.owner_id=? AND a.environment='LIVE'" + (deviceId ? ' AND a.device_id=?' : '')
+  const query = db.prepare(sql)
+  return deviceId ? query.bind(accountId, ownerId, deviceId).first<LiveAccountRow>() : query.bind(accountId, ownerId).first<LiveAccountRow>()
+}
+
+async function liveAccountState(db: D1Database, ownerId: string, account: LiveAccountRow) {
+  const stored = await db.prepare('SELECT enabled,paused,max_risk_bps AS maxRiskBps,max_daily_loss_bps AS maxDailyLossBps,max_drawdown_bps AS maxDrawdownBps FROM broker_live_controls WHERE account_id=? AND owner_id=?').bind(account.id, ownerId).first<LiveControlsRow>()
+  const controls: LiveControls = stored ? {
+    enabled: stored.enabled === 1,
+    paused: stored.paused === 1,
+    maxRiskBps: stored.maxRiskBps,
+    maxDailyLossBps: stored.maxDailyLossBps,
+    maxDrawdownBps: stored.maxDrawdownBps,
+  } : { ...DEFAULT_LIVE_CONTROLS }
+  const validation = await db.prepare("SELECT v.demo_order_reference AS demoOrderReference,v.stop_verified_at AS stopVerifiedAt,v.history_reconciled_at AS historyReconciledAt,v.live_tools_verified_at AS liveToolsVerifiedAt,v.operator_reviewed_at AS operatorReviewedAt FROM broker_live_validation v INNER JOIN broker_accounts demo ON demo.id=v.demo_account_id AND demo.owner_id=v.owner_id AND demo.environment='DEMO' WHERE v.account_id=? AND v.owner_id=?").bind(account.id, ownerId).first<LiveValidation>()
+  const readiness = evaluateLiveReadiness({ environment: account.environment, deviceActive: true, observedAt: account.observedAt }, controls, validation, Date.now())
+  return { account, controls, readiness }
+}
+
+async function ensureLiveControls(db: D1Database, ownerId: string, accountId: string): Promise<void> {
+  await db.prepare('INSERT OR IGNORE INTO broker_live_controls(account_id,owner_id,enabled,paused,max_risk_bps,max_daily_loss_bps,max_drawdown_bps,updated_at) VALUES(?,?,0,1,50,200,1000,?)').bind(accountId, ownerId, Date.now()).run()
 }
 
 ownerBrokerRoutes.use('*', async (c, next) => {
@@ -81,6 +109,72 @@ ownerBrokerRoutes.get('/accounts', async (c) => {
   }))
   c.header('cache-control', 'no-store')
   return c.json({ accounts })
+})
+
+ownerBrokerRoutes.get('/accounts/:id/live-controls', async (c) => {
+  const account = await pairedLiveAccount(c.env.DB, c.get('ownerId'), c.req.param('id'))
+  if (!account) return c.json({ error: 'Paired LIVE account not found.' }, 404)
+  c.header('cache-control', 'no-store')
+  return c.json(await liveAccountState(c.env.DB, c.get('ownerId'), account))
+})
+
+ownerBrokerRoutes.put('/accounts/:id/live-controls', async (c) => {
+  const raw = await c.req.text()
+  if (raw.length > 256) return c.json({ error: 'LIVE limits request too large.' }, 413)
+  let limits: ReturnType<typeof parseLiveLimits>
+  try { limits = parseLiveLimits(JSON.parse(raw)) } catch { return c.json({ error: 'Invalid LIVE risk limits.' }, 400) }
+  const account = await pairedLiveAccount(c.env.DB, c.get('ownerId'), c.req.param('id'))
+  if (!account) return c.json({ error: 'Paired LIVE account not found.' }, 404)
+  await ensureLiveControls(c.env.DB, c.get('ownerId'), account.id)
+  await c.env.DB.prepare('UPDATE broker_live_controls SET max_risk_bps=?,max_daily_loss_bps=?,max_drawdown_bps=?,updated_at=? WHERE account_id=? AND owner_id=?').bind(limits.maxRiskBps, limits.maxDailyLossBps, limits.maxDrawdownBps, Date.now(), account.id, c.get('ownerId')).run()
+  c.header('cache-control', 'no-store')
+  return c.json(await liveAccountState(c.env.DB, c.get('ownerId'), account))
+})
+
+ownerBrokerRoutes.post('/accounts/:id/live-controls/enable', async (c) => {
+  const raw = await c.req.text()
+  if (raw.length > 512) return c.json({ error: 'LIVE confirmation request too large.' }, 413)
+  let body: unknown
+  try { body = JSON.parse(raw) } catch { return c.json({ error: 'Invalid JSON.' }, 400) }
+  const account = await pairedLiveAccount(c.env.DB, c.get('ownerId'), c.req.param('id'))
+  if (!account) return c.json({ error: 'Paired LIVE account not found.' }, 404)
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'broker,login,server') return c.json({ error: 'Confirm the exact LIVE broker account.' }, 400)
+  const confirmation = body as Record<string, unknown>
+  if (confirmation.broker !== account.broker || confirmation.server !== account.server || confirmation.login !== account.login) return c.json({ error: 'LIVE account confirmation did not match.' }, 409)
+  const state = await liveAccountState(c.env.DB, c.get('ownerId'), account)
+  if (!state.readiness.ready) return c.json({ error: 'LIVE account readiness checks are incomplete.', reasons: state.readiness.reasons }, 409)
+  await ensureLiveControls(c.env.DB, c.get('ownerId'), account.id)
+  await c.env.DB.prepare('UPDATE broker_live_controls SET enabled=1,paused=0,updated_at=? WHERE account_id=? AND owner_id=?').bind(Date.now(), account.id, c.get('ownerId')).run()
+  c.header('cache-control', 'no-store')
+  return c.json(await liveAccountState(c.env.DB, c.get('ownerId'), account))
+})
+
+ownerBrokerRoutes.post('/accounts/:id/live-controls/pause', async (c) => {
+  const account = await pairedLiveAccount(c.env.DB, c.get('ownerId'), c.req.param('id'))
+  if (!account) return c.json({ error: 'Paired LIVE account not found.' }, 404)
+  await ensureLiveControls(c.env.DB, c.get('ownerId'), account.id)
+  await c.env.DB.prepare('UPDATE broker_live_controls SET paused=1,updated_at=? WHERE account_id=? AND owner_id=?').bind(Date.now(), account.id, c.get('ownerId')).run()
+  c.header('cache-control', 'no-store')
+  return c.json(await liveAccountState(c.env.DB, c.get('ownerId'), account))
+})
+
+ownerBrokerRoutes.post('/accounts/:id/live-controls/resume', async (c) => {
+  const account = await pairedLiveAccount(c.env.DB, c.get('ownerId'), c.req.param('id'))
+  if (!account) return c.json({ error: 'Paired LIVE account not found.' }, 404)
+  const state = await liveAccountState(c.env.DB, c.get('ownerId'), account)
+  if (!state.controls.enabled || !state.readiness.ready) return c.json({ error: 'LIVE account readiness checks are incomplete.', reasons: state.readiness.reasons }, 409)
+  await c.env.DB.prepare('UPDATE broker_live_controls SET paused=0,updated_at=? WHERE account_id=? AND owner_id=?').bind(Date.now(), account.id, c.get('ownerId')).run()
+  c.header('cache-control', 'no-store')
+  return c.json(await liveAccountState(c.env.DB, c.get('ownerId'), account))
+})
+
+ownerBrokerRoutes.post('/accounts/:id/live-controls/disable', async (c) => {
+  const account = await pairedLiveAccount(c.env.DB, c.get('ownerId'), c.req.param('id'))
+  if (!account) return c.json({ error: 'Paired LIVE account not found.' }, 404)
+  await ensureLiveControls(c.env.DB, c.get('ownerId'), account.id)
+  await c.env.DB.prepare('UPDATE broker_live_controls SET enabled=0,paused=1,updated_at=? WHERE account_id=? AND owner_id=?').bind(Date.now(), account.id, c.get('ownerId')).run()
+  c.header('cache-control', 'no-store')
+  return c.json(await liveAccountState(c.env.DB, c.get('ownerId'), account))
 })
 
 ownerBrokerRoutes.get('/accounts/:id/research-selection', async (c) => {
@@ -314,6 +408,27 @@ connectorBrokerRoutes.use('/demo/*', async (c, next) => {
   c.set('deviceId', device.id)
   c.set('deviceOwnerId', device.ownerId)
   await next()
+})
+
+connectorBrokerRoutes.use('/live/*', async (c, next) => {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(c.req.header('authorization') ?? '')?.[1]
+  if (!token) return c.json({ error: 'Device credential required.' }, 401)
+  const digest = await digestSecret(token)
+  const device = await c.env.DB.prepare('SELECT id,owner_id AS ownerId FROM connector_devices WHERE token_digest=? AND revoked_at IS NULL').bind(digest).first<{ id: string; ownerId: string }>()
+  if (!device) return c.json({ error: 'Device credential invalid or revoked.' }, 401)
+  c.set('deviceId', device.id)
+  c.set('deviceOwnerId', device.ownerId)
+  await next()
+})
+
+connectorBrokerRoutes.get('/live/controls', async (c) => {
+  const accountId = c.req.query('accountId')
+  if (!accountId || accountId.length > 100) return c.json({ error: 'Account ID required.' }, 400)
+  const account = await pairedLiveAccount(c.env.DB, c.get('deviceOwnerId'), accountId, c.get('deviceId'))
+  if (!account) return c.json({ error: 'Bound LIVE account required.' }, 403)
+  const state = await liveAccountState(c.env.DB, c.get('deviceOwnerId'), account)
+  c.header('cache-control', 'no-store')
+  return c.json({ accountId: account.id, controls: state.controls, readiness: state.readiness })
 })
 
 connectorBrokerRoutes.get('/demo/strategy', async (c) => {
