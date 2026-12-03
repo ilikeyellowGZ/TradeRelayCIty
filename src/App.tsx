@@ -14,6 +14,9 @@ import { AssistantPage } from './components/AssistantPage'
 import { TradeHistoryPage } from './features/trade-history/TradeHistoryPage'
 import { BrokerPage } from './features/broker/BrokerPage'
 import { LiveRiskPage } from './features/broker/LiveRiskPage'
+import { NotificationsPage } from './features/notifications/NotificationsPage'
+import { NotificationBell } from './features/notifications/NotificationBell'
+import { setNotificationUnread, useNotificationUnread } from './features/notifications/unreadStore'
 import { BrokerAssistantPage } from './features/broker/BrokerAssistantPage'
 import { OptionsResearchPage } from './features/broker/OptionsResearchPage'
 import { DemoStrategiesPage } from './features/broker/DemoStrategiesPage'
@@ -138,7 +141,6 @@ function SectionPreview({ active }: { active: string }) {
     'Trade History': { icon: Activity, title: 'Trade ledger', body: 'Trade history will populate after a broker and application backend are configured.' },
     Backtests: { icon: FlaskConical, title: 'Research lab', body: 'Backtest controls and results are not connected. No performance claims are shown in this preview.' },
     'Risk Settings': { icon: ShieldCheck, title: 'Risk controls', body: 'Risk policy editing requires a secured backend and account-specific configuration.' },
-    Notifications: { icon: Bell, title: 'Notifications', body: 'Notification preferences and delivery are not connected in this frontend-only build.' },
   }
   const detail = details[active] ?? details.Accounts
   const Icon = detail.icon
@@ -157,7 +159,7 @@ function SectionPreview({ active }: { active: string }) {
 function App() {
   const [researchStrategy, setResearchStrategy] = useState<ResearchStrategyId>('hold')
   const reduceMotion = useReducedMotion()
-  const [active, setActive] = useState(() => window.location.pathname === '/app/trading' ? 'Bots & Strategies' : window.location.pathname === '/app/security' ? 'Security' : 'Overview')
+  const [active, setActive] = useState(() => window.location.pathname === '/app/trading' ? 'Bots & Strategies' : window.location.pathname === '/app/security' ? 'Security' : window.location.pathname === '/app/notifications' ? 'Notifications' : 'Overview')
   const [theme, setTheme] = useState<'light' | 'dark'>(() => window.localStorage.getItem('trc-theme') === 'light' ? 'light' : 'dark')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 1023px)').matches)
@@ -166,6 +168,7 @@ function App() {
   const accountButtonRef = useRef<HTMLButtonElement>(null)
   const [connectorDevices, setConnectorDevices] = useState<ConnectorDevice[] | null>(null)
   const [connectorError, setConnectorError] = useState(false)
+  const notificationUnread = useNotificationUnread()
   const [statusNow, setStatusNow] = useState(Date.now())
   const [range, setRange] = useState('1W')
   const [accountOpen, setAccountOpen] = useState(false)
@@ -181,7 +184,7 @@ function App() {
   const [simulationAvailable, setSimulationAvailable] = useState<boolean | null>(null)
   const dashboardRef = useRef<HTMLDivElement>(null)
   const brokerPage = active === 'Accounts' || active === 'Positions' || (active === 'Overview' && simulationAvailable === false)
-  const brokerView = simulationAvailable === false || brokerPage || active === 'Bots & Strategies' || (active === 'Assistant' && assistantSource === 'broker')
+  const brokerView = simulationAvailable === false || brokerPage || active === 'Bots & Strategies' || active === 'Notifications' || (active === 'Assistant' && assistantSource === 'broker')
   const connectorStatus = connectorError
     ? { tone: 'muted' as const, label: 'MT5 status unavailable', detail: 'Could not check the connector. Open Accounts to retry.' }
     : connectorDevices === null
@@ -189,7 +192,7 @@ function App() {
       : getConnectionStatus(connectorDevices, statusNow)
 
   useEffect(() => {
-    const path = active === 'Bots & Strategies' ? '/app/trading' : active === 'Security' ? '/app/security' : '/app'
+    const path = active === 'Bots & Strategies' ? '/app/trading' : active === 'Security' ? '/app/security' : active === 'Notifications' ? '/app/notifications' : '/app'
     if (window.location.pathname !== path) window.history.replaceState(null, '', path)
   }, [active])
 
@@ -347,7 +350,7 @@ function App() {
           <button type="button" className={`mt5-status mt5-status--${connectorStatus.tone}`} onClick={() => setActive('Accounts')} title={`${connectorStatus.detail} View broker accounts.`} aria-label={`${connectorStatus.label}. ${connectorStatus.detail} View broker accounts.`}><span className="mt5-status-dot" aria-hidden="true" /><span role="status">{connectorStatus.label}</span><ArrowUpRight size={14} aria-hidden="true" /></button>
           <div className="topbar-actions">
             <span className="topbar-date">{brokerView ? 'SNAPSHOT TIME SHOWN BELOW' : <>LAST UPDATE <b>·</b> NOT AVAILABLE</>}</span>
-            <button className="icon-button unavailable-control" type="button" disabled aria-label="Notifications unavailable in preview" title="Notifications need the application backend"><Bell size={18} /><i /></button>
+            <NotificationBell unreadCount={notificationUnread} active={active === 'Notifications'} onOpen={() => setActive('Notifications')} />
             <button className="theme-toggle" type="button" onClick={() => setTheme((value) => value === 'dark' ? 'light' : 'dark')} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}<span>{theme === 'dark' ? 'Light' : 'Dark'}</span></button>
             <button className="icon-button signout-button" type="button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out"><LogOut size={18} /><span>Sign out</span></button>
           </div>
@@ -426,6 +429,9 @@ function App() {
           </> : active === 'Security' ? <>
             <div className="page-intro page-intro--simple"><div><div className="overline"><span className="overline-line" />YOUR ACCOUNT</div><h1>Security<span className="title-period">.</span></h1><p className="page-subtitle">Keep a private way back into your workspace.</p></div></div>
             <RecoveryCodesPanel />
+          </> : active === 'Notifications' ? <>
+            <NotificationsPage onUnreadChange={setNotificationUnread} />
+            <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>RECORDED ACCOUNT ACTIVITY</span><span>Built for clarity.</span></footer>
           </> : active === 'Risk Settings' ? <>
             <LiveRiskPage />
             <footer className="page-footer"><span><span className="footer-mark"><BotifyMark compact /></span>TRADERELAYCITY</span><span>LIVE POLICY <i /> BROKER ORDERS UNAVAILABLE</span><span>Built for clarity.</span></footer>

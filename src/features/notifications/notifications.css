@@ -1,0 +1,24 @@
+.notification-page { display: grid; gap: 20px; max-width: 1050px; color: var(--text); }
+.notification-intro { margin-bottom: 0; }
+.notification-intro h1 { margin: 0; color: var(--text); font-family: "Inter Variable", Inter, sans-serif; font-size: clamp(32px, 4vw, 48px); font-weight: 700; line-height: 1.1; letter-spacing: -.04em; }
+.notification-intro .pill-button { flex: 0 0 auto; align-self: flex-end; }
+.notification-history-note { margin: 0; padding: 16px 20px; border: 1px solid var(--border); border-radius: 20px; color: var(--text-muted); background: var(--surface); font-size: 14px; line-height: 1.6; }
+.notification-panel { padding: 8px 28px 28px; }
+.notification-panel > p[role="status"] { padding: 28px 0; color: var(--text-muted); }
+.notification-list { margin: 0; padding: 0; list-style: none; }
+.notification-row { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 16px; padding: 20px 0; border-bottom: 1px solid var(--border); }
+.notification-marker { width: 10px; height: 10px; margin-top: 5px; border: 2px solid var(--cream-100); border-radius: 50%; background: var(--surface-raised); }
+.notification-copy { min-width: 0; }
+.notification-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.notification-meta span { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.notification-meta time { font-variant-numeric: tabular-nums; }
+.notification-copy strong { display: block; color: var(--text); font-size: 16px; line-height: 1.4; }
+.notification-copy p { margin: 5px 0 0; color: var(--text-muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.notification-more { margin-top: 24px; }
+.notification-empty { display: grid; justify-items: start; gap: 8px; padding: 36px 0 12px; color: var(--text-muted); }
+.notification-empty svg { color: var(--cream-100); }
+.notification-empty h2, .notification-empty p { margin: 0; }
+.notification-empty h2 { color: var(--text); font-size: 20px; }
+.notification-empty p { line-height: 1.6; }
+.notification-page button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 600px) { .notification-intro { flex-direction: column; align-items: flex-start; } .notification-intro .pill-button { align-self: flex-start; } .notification-panel { padding: 4px 20px 20px; } .notification-history-note { padding: 16px; } }

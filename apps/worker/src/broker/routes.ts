@@ -97,6 +97,47 @@ ownerBrokerRoutes.get('/devices/:id/events', async (c) => {
   return c.json({ events: results })
 })
 
+ownerBrokerRoutes.get('/notifications', async (c) => {
+  const rawLimit = c.req.query('limit') ?? '50'
+  const rawBefore = c.req.query('before')
+  if (!/^\d{1,3}$/.test(rawLimit) || Number(rawLimit) < 1 || Number(rawLimit) > 100
+    || (rawBefore !== undefined && (!/^\d{1,15}$/.test(rawBefore) || !Number.isSafeInteger(Number(rawBefore)) || Number(rawBefore) < 1))) {
+    return c.json({ error: 'Invalid notification page.' }, 400)
+  }
+  const ownerId = c.get('ownerId')
+  const limit = Number(rawLimit)
+  const before = rawBefore === undefined ? null : Number(rawBefore)
+  const { results } = await c.env.DB.prepare('SELECT id,kind,title,detail,occurred_at AS occurredAt FROM activity_events WHERE owner_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT ?')
+    .bind(ownerId, before, before, limit + 1).all<{ id: number; kind: string; title: string; detail: string; occurredAt: number }>()
+  const more = results.length > limit
+  const events = results.slice(0, limit)
+  const summary = await c.env.DB.prepare("SELECT COALESCE(MAX(e.id),0) AS latestId,COUNT(CASE WHEN e.id>COALESCE(r.last_seen_id,0) AND e.kind<>'snapshot' THEN 1 END) AS unreadCount FROM activity_events e LEFT JOIN activity_read_state r ON r.owner_id=e.owner_id WHERE e.owner_id=?")
+    .bind(ownerId).first<{ latestId: number; unreadCount: number }>()
+  c.header('cache-control', 'no-store')
+  return c.json({ events, nextCursor: more ? events.at(-1)?.id ?? null : null, latestId: summary?.latestId ?? 0, unreadCount: summary?.unreadCount ?? 0 })
+})
+
+ownerBrokerRoutes.post('/notifications/read', async (c) => {
+  const raw = await c.req.text()
+  if (raw.length > 64) return c.json({ error: 'Invalid read marker.' }, 400)
+  let body: unknown
+  try { body = JSON.parse(raw) } catch { return c.json({ error: 'Invalid read marker.' }, 400) }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).join(',') !== 'throughId'
+    || !Number.isSafeInteger((body as { throughId: unknown }).throughId) || Number((body as { throughId: unknown }).throughId) < 0) {
+    return c.json({ error: 'Invalid read marker.' }, 400)
+  }
+  const ownerId = c.get('ownerId')
+  const throughId = (body as { throughId: number }).throughId
+  const latest = await c.env.DB.prepare('SELECT COALESCE(MAX(id),0) AS latestId FROM activity_events WHERE owner_id=?').bind(ownerId).first<{ latestId: number }>()
+  if (throughId > (latest?.latestId ?? 0)) return c.json({ error: 'Read marker is ahead of recorded events.' }, 400)
+  await c.env.DB.prepare('INSERT INTO activity_read_state(owner_id,last_seen_id) VALUES(?,?) ON CONFLICT(owner_id) DO UPDATE SET last_seen_id=MAX(last_seen_id,excluded.last_seen_id)')
+    .bind(ownerId, throughId).run()
+  const count = await c.env.DB.prepare("SELECT COUNT(*) AS unreadCount FROM activity_events WHERE owner_id=? AND id>(SELECT last_seen_id FROM activity_read_state WHERE owner_id=?) AND kind<>'snapshot'")
+    .bind(ownerId, ownerId).first<{ unreadCount: number }>()
+  c.header('cache-control', 'no-store')
+  return c.json({ lastSeenId: throughId, unreadCount: count?.unreadCount ?? 0 })
+})
+
 ownerBrokerRoutes.get('/accounts', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT a.id,a.device_id AS deviceId,a.broker,a.server,a.login,a.environment,a.currency,s.balance,s.equity,s.margin_used AS marginUsed,s.margin_free AS marginFree,s.floating_profit AS floatingProfit,s.positions_json AS positionsJson,s.observed_at AS observedAt,s.received_at AS receivedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.owner_id=? AND d.revoked_at IS NULL ORDER BY a.updated_at DESC LIMIT 20').bind(c.get('ownerId')).all<{
     id: string; deviceId: string; broker: string; server: string; login: string; environment: string; currency: string; balance: number | null; equity: number | null; marginUsed: number | null; marginFree: number | null; floatingProfit: number | null; positionsJson: string | null; observedAt: string | null; receivedAt: number | null
