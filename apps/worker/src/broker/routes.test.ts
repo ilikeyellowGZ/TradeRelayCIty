@@ -25,6 +25,7 @@ class SqliteD1 {
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0012_broker_ai_usage.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0013_broker_demo_decisions.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0016_broker_demo_strategies.sql', import.meta.url), 'utf8'))
+    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0017_broker_research_selections.sql', import.meta.url), 'utf8'))
   }
 
   prepare(sql: string) {
@@ -58,6 +59,44 @@ const snapshot = () => ({
 })
 
 describe('connector pairing and snapshots', () => {
+  it('stores one website review selection for an owned paired DEMO account', async () => {
+    const { request, ownerHeaders } = setup()
+    const codeResponse = await request('/api/broker/pairing-codes', { method: 'POST', headers: ownerHeaders, body: '{}' })
+    const { code } = await codeResponse.json() as { code: string }
+    const pair = await request('/api/connector/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Windows PC' }) })
+    const { token, deviceId } = await pair.json() as { token: string; deviceId: string }
+    await request('/api/connector/snapshot', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(snapshot()) })
+    const accounts = await request('/api/broker/accounts', { headers: ownerHeaders }).then((response) => response.json()) as { accounts: Array<{ id: string }> }
+    const path = `/api/broker/accounts/${accounts.accounts[0].id}/research-selection`
+
+    expect((await request(path, { headers: ownerHeaders }).then((response) => response.json()) as { selection: unknown }).selection).toBeNull()
+    expect((await request(path, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ strategyId: 'breakout_v1' }) })).status).toBe(200)
+    expect((await request(path, { headers: ownerHeaders }).then((response) => response.json()) as { selection: { strategyId: string } }).selection.strategyId).toBe('breakout_v1')
+    expect((await request(path, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ strategyId: 'momentum_v1' }) })).status).toBe(200)
+    const selected = await request(path, { headers: ownerHeaders }).then((response) => response.json()) as { selection: { strategyId: string; selectedAt: number } }
+    expect(selected.selection.strategyId).toBe('momentum_v1')
+    expect(selected.selection.selectedAt).toBeGreaterThan(0)
+    expect((await request(`/api/connector/demo/strategy?accountId=${accounts.accounts[0].id}`, { headers: { authorization: `Bearer ${token}` } }).then((response) => response.json()) as { strategy: unknown }).strategy).toBeNull()
+    expect((await request(path, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ strategyId: 'unknown_v1' }) })).status).toBe(400)
+    expect((await request(path, { method: 'POST', headers: { ...ownerHeaders, cookie: 'session=other' }, body: JSON.stringify({ strategyId: 'breakout_v1' }) })).status).toBe(404)
+    expect((await request(path, { method: 'POST', headers: { ...ownerHeaders, origin: 'https://evil.example' }, body: JSON.stringify({ strategyId: 'breakout_v1' }) })).status).toBe(403)
+    expect((await request(path, { method: 'DELETE', headers: ownerHeaders })).status).toBe(200)
+    expect((await request(path, { headers: ownerHeaders }).then((response) => response.json()) as { selection: unknown }).selection).toBeNull()
+
+    const liveCodeResponse = await request('/api/broker/pairing-codes', { method: 'POST', headers: ownerHeaders, body: '{}' })
+    const { code: liveCode } = await liveCodeResponse.json() as { code: string }
+    const livePair = await request('/api/connector/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: liveCode, name: 'Live PC' }) })
+    const { token: liveToken } = await livePair.json() as { token: string }
+    const liveSnapshot = snapshot()
+    liveSnapshot.account.environment = 'LIVE'
+    liveSnapshot.account.login = '67890'
+    await request('/api/connector/snapshot', { method: 'POST', headers: { authorization: `Bearer ${liveToken}`, 'content-type': 'application/json' }, body: JSON.stringify(liveSnapshot) })
+    const allAccounts = await request('/api/broker/accounts', { headers: ownerHeaders }).then((response) => response.json()) as { accounts: Array<{ id: string; environment: string }> }
+    const livePath = `/api/broker/accounts/${allAccounts.accounts.find((account) => account.environment === 'LIVE')!.id}/research-selection`
+    expect((await request(livePath, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ strategyId: 'breakout_v1' }) })).status).toBe(404)
+    await request(`/api/broker/devices/${deviceId}`, { method: 'DELETE', headers: ownerHeaders })
+    expect((await request(path, { headers: ownerHeaders })).status).toBe(404)
+  })
   it('creates and activates only owned DEMO strategies for the bound connector', async () => {
     const { request, ownerHeaders } = setup()
     const codeResponse = await request('/api/broker/pairing-codes', { method: 'POST', headers: ownerHeaders, body: '{}' })

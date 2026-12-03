@@ -7,6 +7,7 @@ import { requestRealProvider } from '../ai/real-providers'
 import { normalizeDemoDecisionRequest } from './demo-decision'
 import { normalizeDemoStrategy } from './strategy'
 import { draftDemoStrategy } from './strategy-draft'
+import { strategyCatalog } from '../../../../src/features/broker/strategyCatalog'
 
 type Bindings = { DB: D1Database; APP_BASE_URL?: string; BETTER_AUTH_SECRET?: string } & BrokerAiEnv
 type Variables = { ownerId: string; deviceId: string; deviceOwnerId: string }
@@ -14,6 +15,12 @@ type BrokerEnv = { Bindings: Bindings; Variables: Variables }
 
 export const ownerBrokerRoutes = new Hono<BrokerEnv>()
 export const connectorBrokerRoutes = new Hono<BrokerEnv>()
+const researchStrategyIds = new Set(strategyCatalog.map((strategy) => strategy.backtestId))
+
+async function pairedDemoAccount(db: D1Database, ownerId: string, accountId: string): Promise<boolean> {
+  const account = await db.prepare("SELECT a.id FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id AND d.revoked_at IS NULL WHERE a.id=? AND a.owner_id=? AND a.environment='DEMO'").bind(accountId, ownerId).first()
+  return account !== null
+}
 
 ownerBrokerRoutes.use('*', async (c, next) => {
   if (!c.env.APP_BASE_URL || !c.env.BETTER_AUTH_SECRET) return c.json({ error: 'Authentication is unavailable.' }, 503)
@@ -74,6 +81,36 @@ ownerBrokerRoutes.get('/accounts', async (c) => {
   }))
   c.header('cache-control', 'no-store')
   return c.json({ accounts })
+})
+
+ownerBrokerRoutes.get('/accounts/:id/research-selection', async (c) => {
+  const accountId = c.req.param('id'), ownerId = c.get('ownerId')
+  if (!await pairedDemoAccount(c.env.DB, ownerId, accountId)) return c.json({ error: 'Paired DEMO account not found.' }, 404)
+  const selection = await c.env.DB.prepare('SELECT strategy_id AS strategyId,selected_at AS selectedAt FROM broker_research_selections WHERE account_id=? AND owner_id=?').bind(accountId, ownerId).first<{ strategyId: string; selectedAt: number }>()
+  c.header('cache-control', 'no-store')
+  return c.json({ selection: selection ?? null })
+})
+
+ownerBrokerRoutes.post('/accounts/:id/research-selection', async (c) => {
+  const raw = await c.req.text()
+  if (raw.length > 128) return c.json({ error: 'Selection request too large.' }, 413)
+  let body: { strategyId?: unknown }
+  try { body = JSON.parse(raw) } catch { return c.json({ error: 'Invalid JSON.' }, 400) }
+  if (typeof body.strategyId !== 'string' || !researchStrategyIds.has(body.strategyId)) return c.json({ error: 'Choose a strategy from the research library.' }, 400)
+  const accountId = c.req.param('id'), ownerId = c.get('ownerId')
+  if (!await pairedDemoAccount(c.env.DB, ownerId, accountId)) return c.json({ error: 'Paired DEMO account not found.' }, 404)
+  const selectedAt = Date.now()
+  await c.env.DB.prepare('INSERT INTO broker_research_selections(account_id,owner_id,strategy_id,selected_at) VALUES(?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET owner_id=excluded.owner_id,strategy_id=excluded.strategy_id,selected_at=excluded.selected_at').bind(accountId, ownerId, body.strategyId, selectedAt).run()
+  c.header('cache-control', 'no-store')
+  return c.json({ selection: { strategyId: body.strategyId, selectedAt } })
+})
+
+ownerBrokerRoutes.delete('/accounts/:id/research-selection', async (c) => {
+  const accountId = c.req.param('id'), ownerId = c.get('ownerId')
+  if (!await pairedDemoAccount(c.env.DB, ownerId, accountId)) return c.json({ error: 'Paired DEMO account not found.' }, 404)
+  await c.env.DB.prepare('DELETE FROM broker_research_selections WHERE account_id=? AND owner_id=?').bind(accountId, ownerId).run()
+  c.header('cache-control', 'no-store')
+  return c.json({ selection: null })
 })
 
 ownerBrokerRoutes.get('/accounts/:id/strategies', async (c) => {
