@@ -68,6 +68,10 @@ def account_connection_message(account: dict) -> tuple[str, str]:
     purpose = "DEMO bot requires separate session arming." if environment == "DEMO" else "LIVE automatic trading is disabled in this build."
     return status, f"MT5 key authenticated for {identity}. {purpose}"
 
+
+def account_binding(account: dict) -> str:
+    return "|".join((account["broker"], account["server"], account["login"]))
+
 class ConnectorApp(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -83,16 +87,19 @@ class ConnectorApp(tk.Tk):
         self.message = tk.StringVar(value="Pair this device from the signed-in website, then sync a read-only MT5 snapshot.")
         self.sync_enabled = bool(self.config_data.get("auto_sync_enabled", False))
         self.sync_busy = False
-        self.sync_results: queue.Queue[tuple[bool, str, str]] = queue.Queue()
+        self.sync_results: queue.Queue[tuple[bool, str, str, str]] = queue.Queue()
         self.test_busy = False
-        self.test_results: queue.Queue[tuple[bool, str, str, str]] = queue.Queue()
+        self.test_results: queue.Queue[tuple[bool, str, str, str, str]] = queue.Queue()
         self.demo_results: queue.Queue[tuple[bool, str]] = queue.Queue()
         self.demo_busy = False
         self.sign_out_busy = False
         self.sign_out_results: queue.Queue[tuple[bool, str]] = queue.Queue()
         self.demo_arm = tk.BooleanVar(value=False)
         self.demo_watch = tk.BooleanVar(value=False)
+        self.demo_state = tk.StringVar(value="MT5 DEMO bot: account check required · LIVE entries disabled")
         self.connected_environment: str | None = None
+        self.connected_binding: str | None = None
+        self.demo_arm.trace_add("write", lambda *_: self._refresh_demo_state())
         self.next_demo_at = 0.0
         self._build()
         self.after(200, self._drain_sync_results)
@@ -127,7 +134,7 @@ class ConnectorApp(tk.Tk):
             self.secret.insert(0, read_secret(MCP_CREDENTIAL) or "")
         except CredentialStoreError:
             pass
-        ttk.Label(outer, text="MT5 DEMO bot: off until armed here · Live entries disabled", foreground="#8e2535").pack(anchor="w", pady=(16, 5))
+        ttk.Label(outer, textvariable=self.demo_state, foreground="#8e2535").pack(anchor="w", pady=(16, 5))
         row = ttk.Frame(outer)
         row.pack(fill="x", pady=(9, 11))
         ttk.Button(row, text="Save local settings", command=self.save).pack(side="left")
@@ -149,7 +156,7 @@ class ConnectorApp(tk.Tk):
         self.sign_out_button = ttk.Button(outer, text="Sign out and disconnect", command=self.sign_out)
         self.sign_out_button.pack(anchor="w", pady=(0, 10))
         ttk.Separator(outer).pack(fill="x", pady=3)
-        self.demo_arm_control = ttk.Checkbutton(outer, text="Broker orders disabled · use simulated options backtester", variable=self.demo_arm, state="disabled")
+        self.demo_arm_control = ttk.Checkbutton(outer, text="Arm EURUSD DEMO orders for this session (one per UTC day)", variable=self.demo_arm, state="disabled")
         self.demo_arm_control.pack(anchor="w", pady=(5, 3))
         self.demo_watch_control = ttk.Checkbutton(outer, text="Run the demo bot every 15 minutes while armed", variable=self.demo_watch, state="disabled")
         self.demo_watch_control.pack(anchor="w", pady=(0, 5))
@@ -157,7 +164,7 @@ class ConnectorApp(tk.Tk):
         self.demo_run_button.pack(anchor="w", pady=(0, 10))
         ttk.Separator(outer).pack(fill="x", pady=7)
         ttk.Label(outer, textvariable=self.message, style="Hint.TLabel").pack(fill="x", anchor="w")
-        ttk.Label(outer, text="MT5 sync is read only. Strategy and options trades are simulated from imported CSV data.", style="Hint.TLabel").pack(fill="x", anchor="w", pady=(8, 0))
+        ttk.Label(outer, text="MT5 snapshot sync is read only. EURUSD DEMO entries require a selected strategy, session arming and broker checks. Options research remains simulated.", style="Hint.TLabel").pack(fill="x", anchor="w", pady=(8, 0))
 
     def save(self) -> bool:
         APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -197,9 +204,9 @@ class ConnectorApp(tk.Tk):
                 diagnostics, snapshot = asyncio.run(check())
                 status, detail = account_connection_message(snapshot["account"])
                 tools = ', '.join(diagnostics.allowed_read_only_tools) or 'none'
-                self.test_results.put((True, status, f"{detail}\nRead-only tools: {tools}", snapshot["account"]["environment"]))
+                self.test_results.put((True, status, f"{detail}\nRead-only tools: {tools}", snapshot["account"]["environment"], account_binding(snapshot["account"])))
             except Exception as error:  # bounded diagnostic; never include the key
-                self.test_results.put((False, "Offline · MCP connection check failed", f"{type(error).__name__}: {str(error)[:240]}", ""))
+                self.test_results.put((False, "Offline · MCP connection check failed", f"{type(error).__name__}: {str(error)[:240]}", "", ""))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -268,39 +275,60 @@ class ConnectorApp(tk.Tk):
                 if not mcp_key or not device_token:
                     raise ValueError("MT5 MCP key and paired device credential are both required")
                 cloud = CloudClient(website)
-                result = asyncio.run(sync_read_only(cloud, read_broker_snapshot, endpoint, mcp_key, device_token))
-                self.sync_results.put((True, str(result["observedAt"]), str(result["environment"])))
+                binding = ""
+
+                async def read_with_binding(url: str, key: str) -> dict:
+                    nonlocal binding
+                    snapshot = await read_broker_snapshot(url, key)
+                    binding = account_binding(snapshot["account"])
+                    return snapshot
+
+                result = asyncio.run(sync_read_only(cloud, read_with_binding, endpoint, mcp_key, device_token))
+                self.sync_results.put((True, str(result["observedAt"]), str(result["environment"]), binding))
             except Exception as error:
-                self.sync_results.put((False, f"{type(error).__name__}: {str(error)[:200]}", ""))
+                self.sync_results.put((False, f"{type(error).__name__}: {str(error)[:200]}", "", ""))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _set_connected_environment(self, environment: str | None) -> None:
-        self.connected_environment = environment if environment in ("DEMO", "LIVE") else None
-        self.demo_arm.set(False)
-        self.demo_watch.set(False)
-        self.demo_arm_control.configure(state="disabled")
-        self.demo_watch_control.configure(state="disabled")
-        self.demo_run_button.configure(state="disabled")
+    def _refresh_demo_state(self) -> None:
+        if self.connected_environment == "DEMO":
+            state = "ARMED for this session" if self.demo_arm.get() else "not armed"
+            self.demo_state.set(f"MT5 DEMO bot: {state} · LIVE entries disabled")
+        elif self.connected_environment == "LIVE":
+            self.demo_state.set("MT5 DEMO bot: unavailable on LIVE account · LIVE entries disabled")
+        else:
+            self.demo_state.set("MT5 DEMO bot: account check required · LIVE entries disabled")
+
+    def _set_connected_environment(self, environment: str | None, binding: str | None = None) -> None:
+        verified = environment in ("DEMO", "LIVE") and bool(binding)
+        if not verified or environment != "DEMO" or (self.connected_binding and self.connected_binding != binding):
+            self.demo_arm.set(False)
+            self.demo_watch.set(False)
+        self.connected_environment = environment if verified else None
+        self.connected_binding = binding if verified else None
+        state = "normal" if self.connected_environment == "DEMO" else "disabled"
+        for control in (self.demo_arm_control, self.demo_watch_control, self.demo_run_button):
+            control.configure(state=state)
+        self._refresh_demo_state()
 
     def _drain_sync_results(self) -> None:
         try:
-            success, status, detail, environment = self.test_results.get_nowait()
+            success, status, detail, environment, binding = self.test_results.get_nowait()
         except queue.Empty:
             pass
         else:
             self.test_busy = False
             self.test_button.configure(state="normal")
-            self._set_connected_environment(environment if success else None)
+            self._set_connected_environment(environment if success else None, binding if success else None)
             self.status.set(status)
             self.message.set(detail)
         try:
-            success, detail, environment = self.sync_results.get_nowait()
+            success, detail, environment, binding = self.sync_results.get_nowait()
         except queue.Empty:
             pass
         else:
             self.sync_busy = False
-            self._set_connected_environment(environment if success else None)
+            self._set_connected_environment(environment if success else None, binding if success else None)
             self.status.set(f"{environment} account matched to website · read only" if success else "Snapshot sync failed; retry available")
             self.message.set(f"Exact paired {environment} account matched at {detail}. No order tool was called. {'DEMO bot requires separate arming.' if environment == 'DEMO' else 'LIVE automatic trading is disabled in this build.'}" if success else detail)
         try:
