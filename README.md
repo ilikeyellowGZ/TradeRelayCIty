@@ -2,6 +2,14 @@
 
 TradeRelayCity is a forex and cryptocurrency trading control-room project with public website accounts and a local-first simulation. The web app is React + TypeScript + Vite, served with a TypeScript Hono Worker on Cloudflare Workers Static Assets and D1. A Windows connector source package is in `connector/`.
 
+## Guided setup
+
+- [DEMO account step-by-step guide with images](docs/guides/demo-walkthrough.md)
+- [LIVE account step-by-step guide with images](docs/guides/live-walkthrough.md)
+- [Captioned DEMO and LIVE walkthrough video](docs/guides/TradeRelayCity-demo-live-walkthrough.webm)
+
+The LIVE guide covers read-only snapshots and risk settings. LIVE broker orders remain disabled in this connector release.
+
 The current local simulation has three isolated personas and D1-backed accounts, positions, events, decisions, and command states. Every fixture is labeled `SIMULATED`; the DB schema enforces `is_live=0`. Each signed-in user can pair a connector to upload MT5 account snapshots to their own workspace. A separately armed, local EURUSD demo bot is available in the connector; broker demo fills remain unverified. Live-account order submission is disabled.
 
 ## Run locally (PowerShell)
