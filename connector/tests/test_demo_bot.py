@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
@@ -12,7 +13,7 @@ from traderelaycity_connector.demo_bot import DemoBotBlocked, McpDemoBroker, _ba
 from traderelaycity_connector.cloud_client import CloudClientError
 from traderelaycity_connector.demo_execution import DemoCommand, ReconciliationEvidence
 from traderelaycity_connector.journal import Journal
-from traderelaycity_connector.risk import AccountRisk, Candidate, ContractSpec
+from traderelaycity_connector.risk import AccountRisk, Candidate, ContractSpec, RiskLimits
 from traderelaycity_connector.strategy import Candle, CandidateSignal, Evaluation, StrategyConfig
 
 
@@ -92,6 +93,21 @@ class DemoBotTests(unittest.TestCase):
         self.broker.loss = 0
         with self.assertRaisesRegex(DemoBotBlocked, "zero or invalid"):
             asyncio.run(self.broker.size(self.signal))
+
+    def test_daily_limit_counts_all_broker_entries_and_requires_verified_history_for_higher_limit(self):
+        self.broker.history = {
+            "orders": [{"order_id": 101}, {"order_id": 102}],
+            "deals": [{"order_id": 101, "symbol": "USDJPY"}, {"order_id": "101"}, {"order_id": 102}],
+        }
+        with patch("traderelaycity_connector.demo_bot.read_broker_entry_count", return_value=1) as count:
+            with self.assertRaisesRegex(DemoBotBlocked, "1/1"):
+                asyncio.run(self.broker.size(self.signal))
+            self.broker.limits = RiskLimits(entries_enabled=True, maximum_positions=1, maximum_entries_per_day=2)
+            self.assertEqual(asyncio.run(self.broker.size(self.signal)), D("1.00"))
+            self.assertEqual(count.call_args.args[1], {101, 102})
+            count.return_value = None
+            with self.assertRaisesRegex(DemoBotBlocked, "history could not be verified"):
+                asyncio.run(self.broker.size(self.signal))
 
     def test_zero_tick_and_calculated_margin_use_positive_order_check(self):
         self.broker.tick_size = 0
@@ -184,6 +200,11 @@ class DemoBotTests(unittest.TestCase):
             async def snapshot(self):
                 return {"observedAt": datetime.now(timezone.utc).isoformat(), "account": {"broker": "FxPro", "server": "FxPro-Demo", "login": "123", "environment": "DEMO"}, "positions": []}
 
+            async def check_daily_entries(self, _snapshot):
+                if len(self.sent) >= self.limits.maximum_entries_per_day:
+                    raise DemoBotBlocked("Daily DEMO entry limit reached")
+                return len(self.sent)
+
             async def chart_bars(self, _period, now):
                 return [Candle(now - timedelta(minutes=15 * (120 - index)), 1.1, 1.101, 1.099, 1.1) for index in range(120)]
 
@@ -208,11 +229,13 @@ class DemoBotTests(unittest.TestCase):
                 return ReconciliationEvidence(command.account_binding, 1, command.requested_volume, False, True)
 
         class Cloud:
+            daily_entry_limit = 1
+
             def upload_snapshot(self, _token, _snapshot):
                 return {"environment": "DEMO", "accountId": "account-1"}
 
             def active_demo_strategy(self, _token, _account_id):
-                return {"id": "strategy-1", "config": {"type": "sweep_fvg_v1", "symbol": "EURUSD", "sweepLookback": 8, "displacementAtr": 1.2, "minGapAtr": 0.1, "rewardRisk": 2}}
+                return {"id": "strategy-1", "dailyEntryLimit": self.daily_entry_limit, "config": {"type": "sweep_fvg_v1", "symbol": "EURUSD", "sweepLookback": 8, "displacementAtr": 1.2, "minGapAtr": 0.1, "rewardRisk": 2}}
 
             def request_demo_opinion(self, _token, _request):
                 return {"approved": True, "decision": "BUY", "symbol": "EURUSD", "expiresAt": (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(), "decisionId": "ai-1"}
@@ -222,8 +245,9 @@ class DemoBotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             journal = Journal(Path(directory) / "test.sqlite")
             try:
-                with patch("traderelaycity_connector.demo_bot.McpDemoBroker", return_value=broker), patch("traderelaycity_connector.demo_bot.evaluate_closed_bars", return_value=Evaluation(signal, "approved")):
-                    args = (Cloud(), "T" * 43, "http://127.0.0.1:22346/mcp", "key", journal)
+                with patch("traderelaycity_connector.demo_bot.McpDemoBroker", return_value=broker), patch("traderelaycity_connector.demo_bot.evaluate_closed_bars", return_value=Evaluation(signal, "approved")) as evaluate:
+                    cloud = Cloud()
+                    args = (cloud, "T" * 43, "http://127.0.0.1:22346/mcp", "key", journal)
                     self.assertEqual(asyncio.run(run_demo_cycle(*args, False)).status, "ready")
                     self.assertEqual(broker.sent, [])
                     broker.tools = {}
@@ -236,6 +260,18 @@ class DemoBotTests(unittest.TestCase):
                     self.assertFalse(broker._send_authorized)
                     self.assertEqual(asyncio.run(run_demo_cycle(*args, True)).status, "hold")
                     self.assertEqual(len(broker.sent), 1)
+
+                    cloud.daily_entry_limit = 2
+                    self.assertEqual(asyncio.run(run_demo_cycle(*args, True)).status, "hold")
+                    self.assertEqual(len(broker.sent), 1)
+                    evaluate.return_value = Evaluation(replace(signal, setup_time=signal.setup_time - timedelta(minutes=15)), "approved")
+                    self.assertEqual(asyncio.run(run_demo_cycle(*args, True)).status, "filled")
+                    self.assertEqual(len(broker.sent), 2)
+                    evaluate.return_value = Evaluation(replace(signal, setup_time=signal.setup_time - timedelta(minutes=30)), "approved")
+                    outcome = asyncio.run(run_demo_cycle(*args, True))
+                    self.assertEqual(outcome.status, "hold")
+                    self.assertIn("2", outcome.reason)
+                    self.assertEqual(len(broker.sent), 2)
             finally:
                 journal.close()
 

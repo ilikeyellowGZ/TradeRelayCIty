@@ -30,6 +30,7 @@ class SqliteD1 {
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0019_broker_account_name.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0020_live_risk_amount.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0021_activity_events.sql', import.meta.url), 'utf8'))
+    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0022_demo_daily_entry_limit.sql', import.meta.url), 'utf8'))
   }
 
   prepare(sql: string) {
@@ -250,9 +251,15 @@ describe('connector pairing and snapshots', () => {
     const { token } = await pair.json() as { token: string }
     const deviceHeaders = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
     await request('/api/connector/snapshot', { method: 'POST', headers: deviceHeaders, body: JSON.stringify(snapshot()) })
-    const accounts = await request('/api/broker/accounts', { headers: ownerHeaders }).then((response) => response.json()) as { accounts: Array<{ id: string }> }
+    const accounts = await request('/api/broker/accounts', { headers: ownerHeaders }).then((response) => response.json()) as { accounts: Array<{ id: string; demoDailyEntryLimit: number }> }
     const accountId = accounts.accounts[0].id
     const basePath = `/api/broker/accounts/${accountId}/strategies`
+    const limitPath = `/api/broker/accounts/${accountId}/demo-entry-limit`
+    const saveLimit = (limit: unknown, headers: HeadersInit = ownerHeaders) => request(limitPath, { method: 'PUT', headers, body: JSON.stringify({ dailyEntryLimit: limit }) })
+    expect(accounts.accounts[0].demoDailyEntryLimit).toBe(1)
+    for (const invalid of [0, 6, 2.5, '3', true, null]) expect((await saveLimit(invalid)).status).toBe(400)
+    expect((await saveLimit(3, { ...ownerHeaders, cookie: 'session=other' })).status).toBe(404)
+    expect((await saveLimit(3)).status).toBe(200)
     expect((await request(`/api/connector/demo/strategy?accountId=${accountId}`, { headers: deviceHeaders }).then((response) => response.json()) as { strategy: unknown }).strategy).toBeNull()
     const config = { type: 'sweep_fvg_v1', symbol: 'EURUSD', sweepLookback: 8, displacementAtr: 1.2, minGapAtr: 0.1, rewardRisk: 2 }
     expect((await request(basePath, { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ name: 'Invalid', config: { ...config, symbol: 'USDJPY' } }) })).status).toBe(400)
@@ -263,7 +270,7 @@ describe('connector pairing and snapshots', () => {
     expect((await request(`${basePath}/${id}/activate`, { method: 'POST', headers: { ...ownerHeaders, cookie: 'session=other' } })).status).toBe(404)
     expect((await request(`${basePath}/${id}/activate`, { method: 'POST', headers: ownerHeaders })).status).toBe(200)
     const active = await request(`/api/connector/demo/strategy?accountId=${accountId}`, { headers: deviceHeaders }).then((response) => response.json()) as { strategy: { id: string; config: typeof config } }
-    expect(active.strategy).toMatchObject({ id, config })
+    expect(active.strategy).toMatchObject({ id, config, dailyEntryLimit: 3 })
     expect((await request(`${basePath}/deactivate`, { method: 'POST', headers: ownerHeaders })).status).toBe(200)
     expect((await request(`/api/connector/demo/strategy?accountId=${accountId}`, { headers: deviceHeaders }).then((response) => response.json()) as { strategy: unknown }).strategy).toBeNull()
   })

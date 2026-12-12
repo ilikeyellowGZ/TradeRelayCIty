@@ -4,7 +4,7 @@ import unittest
 from decimal import Decimal
 from types import SimpleNamespace
 
-from traderelaycity_connector.stop_verification import verify_position_stop
+from traderelaycity_connector.stop_verification import read_broker_entry_count, verify_position_stop
 
 
 class FakeMT5:
@@ -12,10 +12,17 @@ class FakeMT5:
     ACCOUNT_TRADE_MODE_REAL = 2
     POSITION_TYPE_BUY = 0
     POSITION_TYPE_SELL = 1
+    DEAL_TYPE_BUY = 0
+    DEAL_TYPE_SELL = 1
+    DEAL_ENTRY_IN = 0
+    DEAL_ENTRY_OUT = 1
+    DEAL_ENTRY_INOUT = 2
+    DEAL_ENTRY_OUT_BY = 3
 
     def __init__(self):
         self.account = SimpleNamespace(login=123, server="FxPro-Demo", company="FxPro", currency="USD", trade_mode=0)
         self.position = SimpleNamespace(identifier=42, symbol="EURUSD", type=0, sl=1.095)
+        self.deals = {}
         self.shutdown_calls = 0
 
     def initialize(self, *, timeout):
@@ -26,6 +33,9 @@ class FakeMT5:
 
     def positions_get(self):
         return (self.position,)
+
+    def history_deals_get(self, *, ticket):
+        return self.deals.get(ticket)
 
     def shutdown(self):
         self.shutdown_calls += 1
@@ -61,6 +71,17 @@ class StopVerificationTests(unittest.TestCase):
         self.assertFalse(self.verify())
         self.mt5.account.trade_mode = self.mt5.ACCOUNT_TRADE_MODE_REAL
         self.assertTrue(self.verify())
+
+    def test_entry_count_counts_partial_fills_once_and_ignores_closes(self):
+        self.mt5.deals = {
+            42: [SimpleNamespace(order=42, type=0, entry=0), SimpleNamespace(order=42, type=0, entry=0)],
+            43: [SimpleNamespace(order=43, type=1, entry=1)],
+            44: [SimpleNamespace(order=44, type=1, entry=2)],
+        }
+        self.assertEqual(read_broker_entry_count(self.account, {42, 43, 44}, self.mt5), 2)
+        self.assertIsNone(read_broker_entry_count(self.account, {45}, self.mt5))
+        self.mt5.account.login = 321
+        self.assertIsNone(read_broker_entry_count(self.account, {42}, self.mt5))
 
 
 if __name__ == "__main__":

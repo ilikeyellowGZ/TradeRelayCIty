@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Bot, Check, ShieldCheck, Sparkles } from 'lucide-react'
 import { rankStrategies, strategyCatalog, timeframeFit, type ChartInterval } from './strategyCatalog'
 import { ResearchSelectionFlow } from './ResearchSelectionFlow'
@@ -6,7 +6,7 @@ import { LiveRiskPage } from './LiveRiskPage'
 import './broker.css'
 
 type Config = { type: 'sweep_fvg_v1'; symbol: 'EURUSD'; sweepLookback: number; displacementAtr: number; minGapAtr: number; rewardRisk: number }
-type Account = { id: string; name: string | null; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE'; observedAt: string | null; stale: boolean }
+type Account = { id: string; name: string | null; broker: string; server: string; login: string; environment: 'DEMO' | 'LIVE'; observedAt: string | null; stale: boolean; demoDailyEntryLimit: number | null }
 type Strategy = { id: string; name: string; config: Config; active: boolean; updatedAt: number }
 const initial: Config = { type: 'sweep_fvg_v1', symbol: 'EURUSD', sweepLookback: 8, displacementAtr: 1.2, minGapAtr: 0.1, rewardRisk: 2 }
 type ResearchReport = { strategy_id: string; timeframe: string; mode: 'SIMULATED'; summary: { signals: number; eligible_sessions: number; simulated_options_trades: number; win_rate: number | null; win_rate_sample_size: number } }
@@ -15,6 +15,49 @@ async function json<T>(response: Response): Promise<T> {
   const value = await response.json() as T & { error?: string }
   if (!response.ok) throw new Error(value.error || `Request failed (${response.status}).`)
   return value
+}
+
+function DemoEntryLimit({ accountId, savedLimit, onSave }: { accountId: string; savedLimit: number; onSave: (limit: number) => void }) {
+  const [draftLimit, setDraftLimit] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const limit = draftLimit ?? savedLimit
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving || limit === savedLimit) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await json<{ dailyEntryLimit: number }>(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/demo-entry-limit`, {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dailyEntryLimit: limit }),
+      }))
+      onSave(result.dailyEntryLimit)
+      setDraftLimit(null)
+      setNotice(`Daily DEMO entry limit saved at ${result.dailyEntryLimit} per UTC day.`)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save the DEMO entry limit.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <form className="panel strategy-editor" onSubmit={save} aria-labelledby="demo-entry-limit-title">
+    <div className="broker-panel-heading"><h2 id="demo-entry-limit-title">DEMO entry limit</h2><ShieldCheck size={22} aria-hidden="true" /></div>
+    <div className="strategy-account">
+      <label htmlFor="demo-entry-limit">Maximum DEMO entries per UTC day</label>
+      <small id="demo-entry-limit-hint" className="field-hint">[Changes how many new entries the armed Windows connector allows on this DEMO account before midnight UTC. Manual entries count toward this limit.]</small>
+      <select id="demo-entry-limit" aria-describedby="demo-entry-limit-hint" value={limit} disabled={saving} onChange={(event) => { setDraftLimit(Number(event.target.value)); setNotice(''); setError('') }}>
+        {[1, 2, 3, 4, 5].map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    </div>
+    <p className="strategy-help">The updated Windows connector reads this setting each cycle. Arm it separately. It allows one open position at a time and checks each setup before an entry.</p>
+    <button className="pill-button pill-button--primary" type="submit" disabled={saving || limit === savedLimit}>{saving ? 'Saving…' : 'Save DEMO entry limit'}</button>
+    {notice && <p className="strategy-notice" role="status"><Check size={18} aria-hidden="true" />{notice}</p>}
+    {error && <p className="broker-error" role="alert">{error}</p>}
+  </form>
 }
 
 export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrategyChange }: { selectedResearchStrategy?: string; onResearchStrategyChange?: (id: string) => void } = {}) {
@@ -139,6 +182,7 @@ export function DemoStrategiesPage({ selectedResearchStrategy, onResearchStrateg
     {notice && <p className="strategy-notice" role="status"><Check size={18} />{notice}</p>}
     {liveAccounts.length > 0 && <article className="panel broker-panel" aria-label="Live account readiness"><div className="broker-panel-heading"><div><span className="eyebrow">LIVE ACCOUNT STATUS</span><h2>Live accounts are read only</h2></div><ShieldCheck size={22} aria-hidden="true" /></div><p>These accounts can sync snapshots. Automatic live orders are unavailable until the demo order flow and each live account's broker settings pass validation.</p><ul className="broker-device-list">{liveAccounts.map((account) => <li key={account.id}><div><strong>{account.name || `${account.broker} · ${account.server}`}</strong><span>{account.broker} · {account.server} · LIVE · Login {account.login}</span><small>{account.observedAt ? `${account.stale ? 'Stale snapshot' : 'Last snapshot'} · ${new Date(account.observedAt).toLocaleString()}` : 'Waiting for a snapshot'}</small></div></li>)}</ul></article>}
     {liveSelected && tradingAccount ? <LiveRiskPage selectedAccountId={tradingAccount.id} /> : loading ? <p>Loading paired accounts…</p> : demoAccounts.length === 0 ? <article className="panel broker-panel"><h2>Pair a DEMO account first</h2><p>Open Accounts, pair the Windows connector, and sync an MT5 DEMO snapshot. Your strategy will then be bound to that account.</p></article> : <>
+      {tradingAccount?.environment === 'DEMO' && <DemoEntryLimit key={tradingAccount.id} accountId={tradingAccount.id} savedLimit={tradingAccount.demoDailyEntryLimit ?? 1} onSave={(value) => setAccounts((previous) => previous.map((account) => account.id === tradingAccount.id ? { ...account, demoDailyEntryLimit: value } : account))} />}
       <div className="strategy-grid">
         <div className="panel strategy-ai"><div className="broker-panel-heading"><div><span className="eyebrow">AI ASSISTED DRAFT</span><h2>Describe your setup</h2></div><Sparkles size={22} aria-hidden="true" /></div><p>Describe how selective you want the EURUSD sweep and FVG setup to be. AI can suggest settings for this template; it cannot add new indicators or trade directly.</p><label htmlFor="strategy-description">Your strategy idea<small className="field-hint">[Describe the changes you want in at least 20 characters. AI will suggest settings to review.]</small></label><textarea id="strategy-description" aria-label="Your strategy idea" aria-description="Describe the changes you want in at least 20 characters. AI will suggest settings to review." value={description} onChange={(event) => setDescription(event.target.value)} minLength={20} maxLength={1000} rows={4} placeholder="For EURUSD demo, use a stronger displacement candle and a wider fair value gap, with a 2:1 target." /><button type="button" className="pill-button pill-button--secondary" disabled={busy || description.trim().length < 20} onClick={() => void act(async () => { const draft = await json<{ name: string; config: Config; explanation: string; provider: string }>(await fetch(`/api/broker/accounts/${encodeURIComponent(accountId)}/strategies/draft`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ description }) })); setName(draft.name); setConfig(draft.config); setDraftExplanation(draft.explanation); setNotice('AI draft loaded into the editor. Review it, save it, then select it for the DEMO bot.') })}>{busy ? 'Drafting…' : 'Draft with AI'}</button>{draftExplanation && <p className="strategy-ai-explanation">{draftExplanation}</p>}</div>
         <form className="panel strategy-editor" onSubmit={(event) => { event.preventDefault(); void act(async () => {

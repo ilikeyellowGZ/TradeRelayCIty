@@ -159,9 +159,9 @@ class ConnectorApp(tk.Tk):
         self.sign_out_button = ttk.Button(outer, text="Sign out and disconnect", command=self.sign_out)
         self.sign_out_button.pack(anchor="w", pady=(0, 10))
         ttk.Separator(outer).pack(fill="x", pady=3)
-        self.demo_arm_control = ttk.Checkbutton(outer, text="Arm EURUSD DEMO orders for this session (one per UTC day)", variable=self.demo_arm, state="disabled")
+        self.demo_arm_control = ttk.Checkbutton(outer, text="Arm EURUSD DEMO orders for this session", variable=self.demo_arm, state="disabled")
         self.demo_arm_control.pack(anchor="w", pady=(5, 3))
-        ttk.Label(outer, text="[Allow one practice order today after account and strategy checks pass.]", style="Hint.TLabel").pack(anchor="w")
+        ttk.Label(outer, text="[Allow practice orders up to this account's daily DEMO entry limit on the website's Trading page.]", style="Hint.TLabel").pack(anchor="w")
         self.demo_watch_control = ttk.Checkbutton(outer, text="Run the demo bot every 15 minutes while armed", variable=self.demo_watch, state="disabled")
         self.demo_watch_control.pack(anchor="w", pady=(0, 5))
         ttk.Label(outer, text="[Check for a practice setup every 15 minutes while armed.]", style="Hint.TLabel").pack(anchor="w")
@@ -268,7 +268,7 @@ class ConnectorApp(tk.Tk):
             self.message.set(f"Could not open both apps: {error}")
 
     def sync_snapshot(self) -> None:
-        if self.sync_busy or self.test_busy or self.sign_out_busy or not self.save():
+        if self.sync_busy or self.demo_busy or self.test_busy or self.sign_out_busy or not self.save():
             return
         self.sync_busy = True
         website = self.config_data["website_url"]
@@ -364,7 +364,7 @@ class ConnectorApp(tk.Tk):
         self.after(200, self._drain_sync_results)
 
     def run_demo_bot(self) -> None:
-        if self.connected_environment != "DEMO" or self.demo_busy or self.test_busy or self.sign_out_busy or not self.save():
+        if self.connected_environment != "DEMO" or self.demo_busy or self.sync_busy or self.test_busy or self.sign_out_busy or not self.save():
             return
         self.demo_busy = True
         self.next_demo_at = time.monotonic() + 900
@@ -438,10 +438,10 @@ class ConnectorApp(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
 
     def _scheduled_sync(self) -> None:
-        if self.sync_enabled and not self.sync_busy:
-            self.sync_snapshot()
         if self.demo_arm.get() and self.demo_watch.get() and not self.demo_busy and time.monotonic() >= self.next_demo_at:
             self.run_demo_bot()
+        if self.sync_enabled and not self.sync_busy and not self.demo_busy:
+            self.sync_snapshot()
         self.after(15_000, self._scheduled_sync)
 
 def run() -> None:

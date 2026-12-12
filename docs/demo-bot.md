@@ -13,6 +13,8 @@ The Windows connector has a guarded, local EURUSD demo bot. The website Trading 
 5. Install the latest connector build. After a successful DEMO connection check or paired snapshot sync, click **Run one demo bot cycle** with the arm checkbox clear. This reads data and checks the active strategy. `HOLD` means no complete setup or no active strategy; `READY` means the candidate passed checks but no order was sent.
 6. For an order test, select **Arm EURUSD DEMO orders for this session** and click **Run one demo bot cycle**. To keep checking while the connector stays open, select **Run the demo bot every 15 minutes while armed**. Both checkboxes reset when the app closes.
 
+On **Trading**, select the paired DEMO account and use **Maximum DEMO entries per UTC day** to change the entry allowance from its default of one to any whole number up to five. The updated connector reads the saved limit each cycle. Each opened order counts once, including manual entries on other symbols. A close uses no additional entry, and the connector must be armed separately.
+
 From the source checkout, PowerShell can run a dry cycle with:
 
 ```powershell
@@ -25,7 +27,7 @@ Add `--arm-demo --watch` for an armed 15-minute loop. The GUI and CLI share the 
 ## Guardrails and outcomes
 
 - Only the exact broker symbol `EURUSD` can be entered. Live-account execution is disabled in code. A saved strategy is never active automatically; an unactivated or deactivated strategy produces `HOLD`. The bot rejects stale quotes, missing bars, existing positions or orders, prior broker trades on the same UTC day, unsupported symbol and filling settings, absent broker-side stops, and missing AI approval.
-- MT5 must return a positive account-currency stop loss estimate and margin estimate. A zero, missing, or inconsistent value blocks entry. Risk is capped at 0.5% of equity per trade; volume is rounded down to the broker step. The bot permits at most one entry per UTC day and one open position.
+- MT5 must return a positive account-currency stop loss estimate and margin estimate. A zero, missing, or inconsistent value blocks entry. Risk is capped at 0.5% of equity per trade. The connector rounds volume down to the broker step, enforces the saved daily DEMO allowance, and permits one open position at a time. A higher allowance requires verifiable MT5 entry history.
 - An approved order includes a broker-side stop and target. A local SQLite intent is written before the one order submission. A timeout or ambiguous broker response stays `UNKNOWN` and blocks further entries until broker history is reconciled. A reported fill is not considered settled until the position's protective stop is verified. The source connector now uses the official MetaTrader5 Python bridge to read the exact position's stop after matching the broker, server, login, account type, and currency to the MCP snapshot. A missing bridge, mismatched account, closed position, or absent stop remains `UNKNOWN`; inspect and manage the MT5 position immediately.
 - A successful AI opinion, order check, or request acknowledgment is **not** proof of a fill. Verify the order, position, stop, and deal in MT5's Trade and History tabs. Closing the connector does not close a position; the broker-side stop remains independent of the connector.
 

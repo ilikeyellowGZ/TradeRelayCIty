@@ -154,8 +154,8 @@ ownerBrokerRoutes.post('/notifications/read', async (c) => {
 })
 
 ownerBrokerRoutes.get('/accounts', async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT a.id,a.device_id AS deviceId,a.name,a.broker,a.server,a.login,a.environment,a.currency,s.balance,s.equity,s.margin_used AS marginUsed,s.margin_free AS marginFree,s.floating_profit AS floatingProfit,s.positions_json AS positionsJson,s.observed_at AS observedAt,s.received_at AS receivedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.owner_id=? AND d.revoked_at IS NULL ORDER BY a.updated_at DESC LIMIT 20').bind(c.get('ownerId')).all<{
-    id: string; deviceId: string; name: string | null; broker: string; server: string; login: string; environment: string; currency: string; balance: number | null; equity: number | null; marginUsed: number | null; marginFree: number | null; floatingProfit: number | null; positionsJson: string | null; observedAt: string | null; receivedAt: number | null
+  const { results } = await c.env.DB.prepare("SELECT a.id,a.device_id AS deviceId,a.name,a.broker,a.server,a.login,a.environment,a.currency,CASE WHEN a.environment='DEMO' THEN a.demo_daily_entry_limit END AS demoDailyEntryLimit,s.balance,s.equity,s.margin_used AS marginUsed,s.margin_free AS marginFree,s.floating_profit AS floatingProfit,s.positions_json AS positionsJson,s.observed_at AS observedAt,s.received_at AS receivedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.owner_id=? AND d.revoked_at IS NULL ORDER BY a.updated_at DESC LIMIT 20").bind(c.get('ownerId')).all<{
+    id: string; deviceId: string; name: string | null; broker: string; server: string; login: string; environment: string; currency: string; demoDailyEntryLimit: number | null; balance: number | null; equity: number | null; marginUsed: number | null; marginFree: number | null; floatingProfit: number | null; positionsJson: string | null; observedAt: string | null; receivedAt: number | null
   }>()
   const now = Date.now()
   const accounts = results.map(({ positionsJson, ...row }) => ({
@@ -165,6 +165,22 @@ ownerBrokerRoutes.get('/accounts', async (c) => {
   }))
   c.header('cache-control', 'no-store')
   return c.json({ accounts })
+})
+
+ownerBrokerRoutes.put('/accounts/:id/demo-entry-limit', async (c) => {
+  const raw = await c.req.text()
+  if (raw.length > 128) return c.json({ error: 'DEMO limit request too large.' }, 413)
+  let body: { dailyEntryLimit?: unknown } | null
+  try { body = JSON.parse(raw) } catch { return c.json({ error: 'Invalid JSON.' }, 400) }
+  const limit = body?.dailyEntryLimit
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 5) {
+    return c.json({ error: 'Enter a whole number from 1 to 5 for the daily DEMO entry limit.' }, 400)
+  }
+  const saved = await c.env.DB.prepare("UPDATE broker_accounts SET demo_daily_entry_limit=? WHERE id=? AND owner_id=? AND environment='DEMO' AND device_id IN (SELECT id FROM connector_devices WHERE revoked_at IS NULL) RETURNING demo_daily_entry_limit AS dailyEntryLimit")
+    .bind(limit, c.req.param('id'), c.get('ownerId')).first<{ dailyEntryLimit: number }>()
+  if (!saved) return c.json({ error: 'Paired DEMO account not found.' }, 404)
+  c.header('cache-control', 'no-store')
+  return c.json(saved)
 })
 
 ownerBrokerRoutes.get('/accounts/:id/live-controls', async (c) => {
@@ -511,11 +527,11 @@ connectorBrokerRoutes.get('/live/controls', async (c) => {
 connectorBrokerRoutes.get('/demo/strategy', async (c) => {
   const accountId = c.req.query('accountId')
   if (!accountId || accountId.length > 100) return c.json({ error: 'Account ID required.' }, 400)
-  const account = await c.env.DB.prepare("SELECT id FROM broker_accounts WHERE id=? AND owner_id=? AND device_id=? AND environment='DEMO'").bind(accountId, c.get('deviceOwnerId'), c.get('deviceId')).first()
+  const account = await c.env.DB.prepare("SELECT demo_daily_entry_limit AS dailyEntryLimit FROM broker_accounts WHERE id=? AND owner_id=? AND device_id=? AND environment='DEMO'").bind(accountId, c.get('deviceOwnerId'), c.get('deviceId')).first<{ dailyEntryLimit: number }>()
   if (!account) return c.json({ error: 'Bound DEMO account required.' }, 403)
   const strategy = await c.env.DB.prepare('SELECT id,name,config_json AS configJson FROM broker_demo_strategies WHERE account_id=? AND owner_id=? AND active=1').bind(accountId, c.get('deviceOwnerId')).first<{ id: string; name: string; configJson: string }>()
   c.header('cache-control', 'no-store')
-  return c.json({ strategy: strategy ? { id: strategy.id, name: strategy.name, config: JSON.parse(strategy.configJson) } : null })
+  return c.json({ strategy: strategy ? { id: strategy.id, name: strategy.name, config: JSON.parse(strategy.configJson), dailyEntryLimit: account.dailyEntryLimit } : null })
 })
 
 connectorBrokerRoutes.post('/demo/opinion', async (c) => {

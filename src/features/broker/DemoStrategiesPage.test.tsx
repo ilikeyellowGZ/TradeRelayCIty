@@ -19,8 +19,40 @@ it('shows a paired LIVE account as read only without DEMO strategy controls', as
   expect(screen.getByText(/LIVE · Login 12345/)).toBeTruthy()
   expect(screen.getByText(/Automatic live orders are unavailable/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Save strategy draft' })).toBeNull()
+  expect(screen.queryByLabelText('Maximum DEMO entries per UTC day')).toBeNull()
   expect(fetchMock).toHaveBeenCalledWith('/api/broker/accounts', { cache: 'no-store' })
   expect(screen.getByRole('combobox', { name: 'Trading account' })).toBeTruthy()
+})
+
+it('explains and saves the daily entry limit for the selected DEMO account', async () => {
+  const accounts = [1, 2].map((id) => ({
+    id: `demo-${id}`, broker: 'FxPro', server: 'Demo', login: `${id}`, environment: 'DEMO',
+    observedAt: null, stale: true, demoDailyEntryLimit: id,
+  }))
+  fetchMock.mockImplementation(async (url: string) => ({
+    ok: true,
+    json: async () => url === '/api/broker/accounts' ? { accounts } : url.endsWith('/demo-entry-limit') ? { dailyEntryLimit: 3 }
+      : url.endsWith('/research-selection') ? { selection: null } : { strategies: [] },
+  }))
+
+  render(<DemoStrategiesPage />)
+
+  const getLimit = () => screen.getByLabelText<HTMLSelectElement>('Maximum DEMO entries per UTC day')
+  await screen.findByLabelText('Maximum DEMO entries per UTC day')
+  expect(getLimit().value).toBe('1')
+  expect(screen.getByText(/manual entries count toward this limit/i)).toBeTruthy()
+  fireEvent.change(getLimit(), { target: { value: '3' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save DEMO entry limit' }))
+  expect(await screen.findByText(/daily DEMO entry limit saved/i)).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledWith('/api/broker/accounts/demo-1/demo-entry-limit', expect.objectContaining({
+    method: 'PUT', body: JSON.stringify({ dailyEntryLimit: 3 }),
+  }))
+
+  const account = screen.getByRole('combobox', { name: 'Trading account' })
+  fireEvent.change(account, { target: { value: 'demo-2' } })
+  expect(getLimit().value).toBe('2')
+  fireEvent.change(account, { target: { value: 'demo-1' } })
+  expect(getLimit().value).toBe('3')
 })
 
 it('switches the Trading workspace between a paired DEMO and LIVE account', async () => {
