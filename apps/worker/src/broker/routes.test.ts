@@ -31,6 +31,7 @@ class SqliteD1 {
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0020_live_risk_amount.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0021_activity_events.sql', import.meta.url), 'utf8'))
     this.sqlite.exec(readFileSync(new URL('../../../../migrations/0022_demo_daily_entry_limit.sql', import.meta.url), 'utf8'))
+    this.sqlite.exec(readFileSync(new URL('../../../../migrations/0023_demo_budget.sql', import.meta.url), 'utf8'))
   }
 
   prepare(sql: string) {
@@ -244,7 +245,7 @@ describe('connector pairing and snapshots', () => {
     expect((await request(path, { headers: ownerHeaders })).status).toBe(404)
   })
   it('creates and activates only owned DEMO strategies for the bound connector', async () => {
-    const { request, ownerHeaders } = setup()
+    const { db, request, ownerHeaders } = setup()
     const codeResponse = await request('/api/broker/pairing-codes', { method: 'POST', headers: ownerHeaders, body: '{}' })
     const { code } = await codeResponse.json() as { code: string }
     const pair = await request('/api/connector/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Windows PC' }) })
@@ -256,7 +257,7 @@ describe('connector pairing and snapshots', () => {
     const basePath = `/api/broker/accounts/${accountId}/strategies`
     const limitPath = `/api/broker/accounts/${accountId}/demo-entry-limit`
     const saveLimit = (limit: unknown, headers: HeadersInit = ownerHeaders) => request(limitPath, { method: 'PUT', headers, body: JSON.stringify({ dailyEntryLimit: limit }) })
-    expect(accounts.accounts[0].demoDailyEntryLimit).toBe(1)
+    expect(accounts.accounts[0].demoDailyEntryLimit).toBe(2)
     for (const invalid of [0, 6, 2.5, '3', true, null]) expect((await saveLimit(invalid)).status).toBe(400)
     expect((await saveLimit(3, { ...ownerHeaders, cookie: 'session=other' })).status).toBe(404)
     expect((await saveLimit(3)).status).toBe(200)
@@ -271,6 +272,21 @@ describe('connector pairing and snapshots', () => {
     expect((await request(`${basePath}/${id}/activate`, { method: 'POST', headers: ownerHeaders })).status).toBe(200)
     const active = await request(`/api/connector/demo/strategy?accountId=${accountId}`, { headers: deviceHeaders }).then((response) => response.json()) as { strategy: { id: string; config: typeof config } }
     expect(active.strategy).toMatchObject({ id, config, dailyEntryLimit: 3 })
+    const saveBudget = (budgetCents: unknown) => request(limitPath, { method: 'PUT', headers: ownerHeaders, body: JSON.stringify({ dailyEntryLimit: 3, budgetCents }) })
+    for (const invalid of [0, -1, true, '42', 1.5]) expect((await saveBudget(invalid)).status).toBe(400)
+    expect((await saveBudget(987801)).status).toBe(409)
+    expect(await (await saveBudget(50000)).json()).toMatchObject({ budgetCents: 50000 })
+    await saveLimit(4)
+    await request('/api/connector/snapshot', { method: 'POST', headers: deviceHeaders, body: JSON.stringify(snapshot()) })
+    const strategyPath = `/api/connector/demo/strategy?accountId=${accountId}`
+    expect((await request(strategyPath, { headers: deviceHeaders })).status).toBe(426)
+    expect(await (await request(strategyPath + '&budget=1', { headers: deviceHeaders })).json()).toMatchObject({ strategy: { budgetCents: 50000, dailyEntryLimit: 4 } })
+    expect(await (await request('/api/broker/accounts', { headers: ownerHeaders })).json()).toMatchObject({ accounts: [{ demoBudgetCents: 50000, balance: 10000 }] })
+    db.sqlite.exec('UPDATE broker_snapshots SET balance=0')
+    expect((await saveBudget(100)).status).toBe(409)
+    db.sqlite.exec("UPDATE broker_snapshots SET balance=10000, observed_at='2020-01-01T00:00:00.000Z'")
+    expect((await saveBudget(100)).status).toBe(409)
+    expect(await (await saveBudget(null)).json()).toMatchObject({ budgetCents: null })
     expect((await request(`${basePath}/deactivate`, { method: 'POST', headers: ownerHeaders })).status).toBe(200)
     expect((await request(`/api/connector/demo/strategy?accountId=${accountId}`, { headers: deviceHeaders }).then((response) => response.json()) as { strategy: unknown }).strategy).toBeNull()
   })
@@ -435,6 +451,9 @@ describe('connector pairing and snapshots', () => {
     const body = { accountId: accounts[0].id, strategyId, snapshotId: current.observedAt, setupTime: new Date(Date.now() - 60_000).toISOString(), candidate: { symbol: 'EURUSD', direction: 'BUY', entry: 1.1, stop: 1.095, target: 1.11, strategyVersion: '0.1.0' }, marketSnapshot: { signalBars: bars, higherBars: bars } }
     expect((await request('/api/connector/demo/opinion', { method: 'POST', body: JSON.stringify(body) })).status).toBe(401)
     expect((await request('/api/connector/demo/opinion', { method: 'POST', headers: bearerHeaders, body: JSON.stringify({ ...body, snapshotId: 'stale' }) })).status).toBe(409)
+    db.sqlite.exec('UPDATE broker_snapshots SET balance=0')
+    expect((await request('/api/connector/demo/opinion', { method: 'POST', headers: bearerHeaders, body: JSON.stringify(body) })).status).toBe(409)
+    db.sqlite.exec('UPDATE broker_snapshots SET balance=10000')
     const provider = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       id: 'ai-1', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ decision: 'BUY', symbol: 'EURUSD', entry: 1.1, stop: 1.095, target: 1.11, rationale: 'Candidate confirmed', invalidation: 'Stop reached', modelScore: 0.7 }) } }],
       usage: { prompt_tokens: 200, completion_tokens: 30 },

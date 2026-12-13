@@ -154,14 +154,14 @@ ownerBrokerRoutes.post('/notifications/read', async (c) => {
 })
 
 ownerBrokerRoutes.get('/accounts', async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT a.id,a.device_id AS deviceId,a.name,a.broker,a.server,a.login,a.environment,a.currency,CASE WHEN a.environment='DEMO' THEN a.demo_daily_entry_limit END AS demoDailyEntryLimit,s.balance,s.equity,s.margin_used AS marginUsed,s.margin_free AS marginFree,s.floating_profit AS floatingProfit,s.positions_json AS positionsJson,s.observed_at AS observedAt,s.received_at AS receivedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.owner_id=? AND d.revoked_at IS NULL ORDER BY a.updated_at DESC LIMIT 20").bind(c.get('ownerId')).all<{
-    id: string; deviceId: string; name: string | null; broker: string; server: string; login: string; environment: string; currency: string; demoDailyEntryLimit: number | null; balance: number | null; equity: number | null; marginUsed: number | null; marginFree: number | null; floatingProfit: number | null; positionsJson: string | null; observedAt: string | null; receivedAt: number | null
+  const { results } = await c.env.DB.prepare("SELECT a.id,a.device_id AS deviceId,a.name,a.broker,a.server,a.login,a.environment,a.currency,CASE WHEN a.environment='DEMO' THEN a.demo_daily_entry_limit END AS demoDailyEntryLimit,a.demo_budget_cents AS demoBudgetCents,s.balance,s.equity,s.margin_used AS marginUsed,s.margin_free AS marginFree,s.floating_profit AS floatingProfit,s.positions_json AS positionsJson,s.observed_at AS observedAt,s.received_at AS receivedAt FROM broker_accounts a INNER JOIN connector_devices d ON d.id=a.device_id LEFT JOIN broker_snapshots s ON s.account_id=a.id WHERE a.owner_id=? AND d.revoked_at IS NULL ORDER BY a.updated_at DESC LIMIT 20").bind(c.get('ownerId')).all<{
+    id: string; deviceId: string; name: string | null; broker: string; server: string; login: string; environment: string; currency: string; demoDailyEntryLimit: number | null; demoBudgetCents: number | null; balance: number | null; equity: number | null; marginUsed: number | null; marginFree: number | null; floatingProfit: number | null; positionsJson: string | null; observedAt: string | null; receivedAt: number | null
   }>()
   const now = Date.now()
   const accounts = results.map(({ positionsJson, ...row }) => ({
     ...row,
     positions: positionsJson ? JSON.parse(positionsJson) as unknown[] : [],
-    stale: !row.observedAt || now - Date.parse(row.observedAt) > 60_000,
+    stale: !row.observedAt || !(Date.parse(row.observedAt) <= now && Date.parse(row.observedAt) >= now - 60_000),
   }))
   c.header('cache-control', 'no-store')
   return c.json({ accounts })
@@ -170,15 +170,34 @@ ownerBrokerRoutes.get('/accounts', async (c) => {
 ownerBrokerRoutes.put('/accounts/:id/demo-entry-limit', async (c) => {
   const raw = await c.req.text()
   if (raw.length > 128) return c.json({ error: 'DEMO limit request too large.' }, 413)
-  let body: { dailyEntryLimit?: unknown } | null
+  let body: { dailyEntryLimit?: unknown; budgetCents?: unknown } | null
   try { body = JSON.parse(raw) } catch { return c.json({ error: 'Invalid JSON.' }, 400) }
   const limit = body?.dailyEntryLimit
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 5) {
     return c.json({ error: 'Enter a whole number from 1 to 5 for the daily DEMO entry limit.' }, 400)
   }
-  const saved = await c.env.DB.prepare("UPDATE broker_accounts SET demo_daily_entry_limit=? WHERE id=? AND owner_id=? AND environment='DEMO' AND device_id IN (SELECT id FROM connector_devices WHERE revoked_at IS NULL) RETURNING demo_daily_entry_limit AS dailyEntryLimit")
-    .bind(limit, c.req.param('id'), c.get('ownerId')).first<{ dailyEntryLimit: number }>()
-  if (!saved) return c.json({ error: 'Paired DEMO account not found.' }, 404)
+  const budget = body?.budgetCents
+  if (budget != null && (typeof budget !== 'number' || !Number.isSafeInteger(budget) || budget < 1 || budget > 1e14)) {
+    return c.json({ error: 'Enter a positive DEMO amount with up to two decimal places.' }, 400)
+  }
+  // A daily-limit-only update must preserve the existing budget. Explicit null restores automatic sizing.
+  const now = Date.now()
+  const saved = await c.env.DB.prepare(`UPDATE broker_accounts SET demo_daily_entry_limit=?,
+    demo_budget_cents=CASE WHEN ? THEN ? ELSE demo_budget_cents END
+    WHERE id=? AND owner_id=? AND environment='DEMO'
+      AND device_id IN (SELECT id FROM connector_devices WHERE revoked_at IS NULL)
+      AND (? IS NULL OR EXISTS (
+        SELECT 1 FROM broker_snapshots WHERE account_id=broker_accounts.id
+        AND observed_at BETWEEN ? AND ? AND min(balance,equity,margin_free) >= ?
+      ))
+    RETURNING demo_daily_entry_limit AS dailyEntryLimit, demo_budget_cents AS budgetCents`)
+    .bind(limit, Number(budget !== undefined), budget ?? null, c.req.param('id'), c.get('ownerId'),
+      budget ?? null, new Date(now - 60_000).toISOString(), new Date(now).toISOString(), (budget ?? 0) / 100)
+    .first<{ dailyEntryLimit: number; budgetCents: number | null }>()
+  if (!saved) {
+    if (budget != null) return c.json({ error: 'Sync a fresh DEMO snapshot and enter an amount within the balance, equity and free margin.' }, 409)
+    return c.json({ error: 'Paired DEMO account not found.' }, 404)
+  }
   c.header('cache-control', 'no-store')
   return c.json(saved)
 })
@@ -527,11 +546,12 @@ connectorBrokerRoutes.get('/live/controls', async (c) => {
 connectorBrokerRoutes.get('/demo/strategy', async (c) => {
   const accountId = c.req.query('accountId')
   if (!accountId || accountId.length > 100) return c.json({ error: 'Account ID required.' }, 400)
-  const account = await c.env.DB.prepare("SELECT demo_daily_entry_limit AS dailyEntryLimit FROM broker_accounts WHERE id=? AND owner_id=? AND device_id=? AND environment='DEMO'").bind(accountId, c.get('deviceOwnerId'), c.get('deviceId')).first<{ dailyEntryLimit: number }>()
+  const account = await c.env.DB.prepare("SELECT demo_daily_entry_limit AS dailyEntryLimit, demo_budget_cents AS budgetCents FROM broker_accounts WHERE id=? AND owner_id=? AND device_id=? AND environment='DEMO'").bind(accountId, c.get('deviceOwnerId'), c.get('deviceId')).first<{ dailyEntryLimit: number; budgetCents: number | null }>()
   if (!account) return c.json({ error: 'Bound DEMO account required.' }, 403)
+  if (account.budgetCents !== null && c.req.query('budget') !== '1') return c.json({ error: 'Update the Windows connector to enforce the saved DEMO budget.' }, 426)
   const strategy = await c.env.DB.prepare('SELECT id,name,config_json AS configJson FROM broker_demo_strategies WHERE account_id=? AND owner_id=? AND active=1').bind(accountId, c.get('deviceOwnerId')).first<{ id: string; name: string; configJson: string }>()
   c.header('cache-control', 'no-store')
-  return c.json({ strategy: strategy ? { id: strategy.id, name: strategy.name, config: JSON.parse(strategy.configJson), dailyEntryLimit: account.dailyEntryLimit } : null })
+  return c.json({ strategy: strategy ? { id: strategy.id, name: strategy.name, config: JSON.parse(strategy.configJson), ...account } : null })
 })
 
 connectorBrokerRoutes.post('/demo/opinion', async (c) => {
@@ -540,8 +560,9 @@ connectorBrokerRoutes.post('/demo/opinion', async (c) => {
   let input: ReturnType<typeof normalizeDemoDecisionRequest>
   try { input = normalizeDemoDecisionRequest(JSON.parse(raw)) } catch { return c.json({ error: 'Invalid demo decision request.' }, 400) }
   const now = Date.now()
-  const account = await c.env.DB.prepare('SELECT a.id,s.observed_at AS observedAt FROM broker_accounts a INNER JOIN broker_snapshots s ON s.account_id=a.id WHERE a.id=? AND a.owner_id=? AND a.device_id=? AND a.environment=?').bind(input.accountId, c.get('deviceOwnerId'), c.get('deviceId'), 'DEMO').first<{ id: string; observedAt: string }>()
+  const account = await c.env.DB.prepare('SELECT a.id,s.observed_at AS observedAt,min(s.balance,s.equity,s.margin_free) AS available FROM broker_accounts a INNER JOIN broker_snapshots s ON s.account_id=a.id WHERE a.id=? AND a.owner_id=? AND a.device_id=? AND a.environment=?').bind(input.accountId, c.get('deviceOwnerId'), c.get('deviceId'), 'DEMO').first<{ id: string; observedAt: string; available: number | null }>()
   if (!account) return c.json({ error: 'Bound demo account snapshot required.' }, 403)
+  if ((account.available ?? 0) <= 0) return c.json({ error: 'Positive MT5 balance, equity and free margin required.' }, 409)
   const activeStrategy = await c.env.DB.prepare('SELECT id,config_json AS configJson FROM broker_demo_strategies WHERE id=? AND account_id=? AND owner_id=? AND active=1').bind(input.strategyId, account.id, c.get('deviceOwnerId')).first<{ id: string; configJson: string }>()
   if (!activeStrategy) return c.json({ error: 'Active DEMO strategy changed. Run a new bot cycle.' }, 409)
   const snapshotAge = now - Date.parse(account.observedAt)
@@ -600,7 +621,7 @@ connectorBrokerRoutes.post('/snapshot', async (c) => {
     id: string; broker: string; server: string; login: string; environment: string; currency: string
   }>()
   if (!account) {
-    await c.env.DB.prepare('INSERT OR IGNORE INTO broker_accounts(id,owner_id,device_id,name,broker,server,login,environment,currency,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(), ownerId, deviceId, snapshot.account.name, snapshot.account.broker, snapshot.account.server, snapshot.account.login, snapshot.account.environment, snapshot.account.currency, now, now).run()
+    await c.env.DB.prepare('INSERT OR IGNORE INTO broker_accounts(id,owner_id,device_id,name,broker,server,login,environment,currency,created_at,updated_at,demo_daily_entry_limit) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(), ownerId, deviceId, snapshot.account.name, snapshot.account.broker, snapshot.account.server, snapshot.account.login, snapshot.account.environment, snapshot.account.currency, now, now, snapshot.account.environment === 'DEMO' ? 2 : 1).run()
     account = await c.env.DB.prepare('SELECT id,broker,server,login,environment,currency FROM broker_accounts WHERE device_id=? AND owner_id=?').bind(deviceId, ownerId).first<typeof account>()
   }
   if (!account || account.broker !== snapshot.account.broker || account.server !== snapshot.account.server || account.login !== snapshot.account.login || account.environment !== snapshot.account.environment || account.currency !== snapshot.account.currency) return c.json({ error: 'Broker account changed. Re-pair this connector.' }, 409)

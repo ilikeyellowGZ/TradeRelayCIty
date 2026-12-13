@@ -79,8 +79,8 @@ class ConnectorApp(tk.Tk):
         if icon.is_file():
             self.iconbitmap(default=str(icon))
         self.title("TradeRelayCity Connector")
-        self.geometry("600x920")
-        self.minsize(520, 850)
+        self.geometry(f"620x{min(960, self.winfo_screenheight() - 110)}")
+        self.minsize(580, 500)
         self.configure(bg="#f7f5f0")
         self.config_data = load_config()
         self.status = tk.StringVar(value="Offline · no account bound")
@@ -92,16 +92,20 @@ class ConnectorApp(tk.Tk):
         self.test_results: queue.Queue[tuple[bool, str, str, str, str]] = queue.Queue()
         self.demo_results: queue.Queue[tuple[bool, str]] = queue.Queue()
         self.demo_busy = False
+        self.close_pending = False
         self.sign_out_busy = False
         self.sign_out_results: queue.Queue[tuple[bool, str]] = queue.Queue()
         self.demo_arm = tk.BooleanVar(value=False)
         self.demo_watch = tk.BooleanVar(value=False)
         self.demo_state = tk.StringVar(value="MT5 DEMO bot: account check required · LIVE entries disabled")
+        self.last_demo_result = tk.StringVar(value="No DEMO check yet this session.")
         self.connected_environment: str | None = None
         self.connected_binding: str | None = None
         self.demo_arm.trace_add("write", lambda *_: self._refresh_demo_state())
+        self.demo_watch.trace_add("write", lambda *_: self._refresh_demo_state())
         self.next_demo_at = 0.0
         self._build()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(200, self._drain_sync_results)
         self.after(15_000, self._scheduled_sync)
 
@@ -112,8 +116,16 @@ class ConnectorApp(tk.Tk):
         style.configure("TLabel", background="#f7f5f0", foreground="#041e42", font=("Segoe UI", 10))
         style.configure("Title.TLabel", font=("Segoe UI", 18, "bold"))
         style.configure("Hint.TLabel", foreground="#526174", wraplength=535)
-        outer = ttk.Frame(self, padding=24)
-        outer.pack(fill="both", expand=True)
+        self.viewport = tk.Canvas(self, highlightthickness=0, bg="#f7f5f0")
+        scroll = ttk.Scrollbar(self, orient="vertical", command=self.viewport.yview)
+        scroll.pack(side="right", fill="y")
+        self.viewport.configure(yscrollcommand=scroll.set)
+        self.viewport.pack(fill="both", expand=True)
+        outer = ttk.Frame(self.viewport, padding=24)
+        window = self.viewport.create_window(0, 0, window=outer, anchor="nw")
+        self.viewport.bind("<Configure>", lambda event: self.viewport.itemconfigure(window, width=event.width))
+        outer.bind("<Configure>", lambda _: self.viewport.configure(scrollregion=self.viewport.bbox("all")))
+        self.bind("<MouseWheel>", lambda event: self.viewport.yview_scroll(-int(event.delta / 120), "units"))
         ttk.Label(outer, text="TRADERELAYCITY CONNECTOR", style="Title.TLabel").pack(anchor="w")
         ttk.Label(outer, textvariable=self.status, foreground="#1553d5").pack(anchor="w", pady=(7, 18))
         fields = [
@@ -164,12 +176,35 @@ class ConnectorApp(tk.Tk):
         ttk.Label(outer, text="[Allow practice orders up to this account's daily DEMO entry limit on the website's Trading page.]", style="Hint.TLabel").pack(anchor="w")
         self.demo_watch_control = ttk.Checkbutton(outer, text="Run the demo bot every 15 minutes while armed", variable=self.demo_watch, state="disabled")
         self.demo_watch_control.pack(anchor="w", pady=(0, 5))
-        ttk.Label(outer, text="[Check for a practice setup every 15 minutes while armed.]", style="Hint.TLabel").pack(anchor="w")
+        ttk.Label(outer, text="Keep MT5 running. You can minimize this window and close the browser.", style="Hint.TLabel").pack(anchor="w")
         self.demo_run_button = ttk.Button(outer, text="Run one demo bot cycle", command=self.run_demo_bot, state="disabled")
         self.demo_run_button.pack(anchor="w", pady=(0, 10))
         ttk.Separator(outer).pack(fill="x", pady=7)
+        ttk.Label(outer, textvariable=self.last_demo_result, style="Hint.TLabel").pack(fill="x", anchor="w", pady=(0, 6))
         ttk.Label(outer, textvariable=self.message, style="Hint.TLabel").pack(fill="x", anchor="w")
-        ttk.Label(outer, text="MT5 snapshot sync is read only. EURUSD DEMO entries require a selected strategy, session arming and broker checks. Options research remains simulated.", style="Hint.TLabel").pack(fill="x", anchor="w", pady=(8, 0))
+
+    def _on_close(self) -> None:
+        if self.demo_busy:
+            messagebox.showinfo("DEMO check in progress", "Wait for the current check to finish before exiting. You can minimize the connector while it runs.", parent=self)
+            return
+        if self.demo_arm.get() and self.demo_watch.get():
+            self.close_pending = True
+            try:
+                keep_running = messagebox.askyesnocancel(
+                    "Keep the DEMO bot running?",
+                    "Yes minimizes the connector and keeps checking for DEMO orders every 15 minutes. Keep MT5 running.\n\n"
+                    "No stops checks and exits. Existing MT5 positions stay open.",
+                    default=messagebox.CANCEL, parent=self)
+            finally:
+                self.close_pending = False
+            if keep_running is None:
+                return
+            if keep_running:
+                self.iconify()
+                return
+        self.demo_watch.set(False)
+        self.demo_arm.set(False)
+        self.destroy()
 
     def save(self) -> bool:
         APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -301,7 +336,9 @@ class ConnectorApp(tk.Tk):
 
     def _refresh_demo_state(self) -> None:
         if self.connected_environment == "DEMO":
-            state = "ARMED for this session" if self.demo_arm.get() else "not armed"
+            state = "not armed"
+            if self.demo_arm.get():
+                state = "ARMED · every 15 min" if self.demo_watch.get() else "ARMED · manual checks only"
             self.demo_state.set(f"MT5 DEMO bot: {state} · LIVE entries disabled")
         elif self.connected_environment == "LIVE":
             self.demo_state.set("MT5 DEMO bot: unavailable on LIVE account · LIVE entries disabled")
@@ -310,6 +347,8 @@ class ConnectorApp(tk.Tk):
 
     def _set_connected_environment(self, environment: str | None, binding: str | None = None) -> None:
         verified = environment in ("DEMO", "LIVE") and bool(binding)
+        if self.connected_binding != binding:
+            self.last_demo_result.set("No DEMO check yet for this account.")
         if not verified or environment != "DEMO" or (self.connected_binding and self.connected_binding != binding):
             self.demo_arm.set(False)
             self.demo_watch.set(False)
@@ -347,7 +386,8 @@ class ConnectorApp(tk.Tk):
         else:
             self.demo_busy = False
             self.status.set("Demo bot cycle complete" if success else "Demo bot blocked")
-            self.message.set(detail)
+            self.last_demo_result.set(f"{time.strftime('%H:%M:%S')} · {'' if success else 'BLOCKED · '}{detail}")
+            self.message.set("Check MT5 Trade and History for broker-confirmed results.")
         try:
             success, detail = self.sign_out_results.get_nowait()
         except queue.Empty:
@@ -438,7 +478,7 @@ class ConnectorApp(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
 
     def _scheduled_sync(self) -> None:
-        if self.demo_arm.get() and self.demo_watch.get() and not self.demo_busy and time.monotonic() >= self.next_demo_at:
+        if not self.close_pending and self.demo_arm.get() and self.demo_watch.get() and not self.demo_busy and time.monotonic() >= self.next_demo_at:
             self.run_demo_bot()
         if self.sync_enabled and not self.sync_busy and not self.demo_busy:
             self.sync_snapshot()

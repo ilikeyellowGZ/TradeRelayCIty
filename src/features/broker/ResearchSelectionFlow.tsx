@@ -85,13 +85,13 @@ export function ResearchSelectionFlow({ accounts, accountId, onAccountChange, pe
 
   return <>
     {account && <section className="panel strategy-review-card" aria-label="Selected research strategy">
-      <div className="broker-panel-heading"><div><span className="eyebrow">ACCOUNT STRATEGY REVIEW</span><h2 id="strategy-review-card-title">Selected strategy</h2></div><ShieldCheck size={22} aria-hidden="true" /></div>
+      <div className="broker-panel-heading"><div><span className="eyebrow">RESEARCH ONLY</span><h2 id="strategy-review-card-title">Strategy for review</h2></div><ShieldCheck size={22} aria-hidden="true" /></div>
       {loading || loadedAccountId !== accountId ? <p>Loading selected strategy…</p> : currentSelection ? <>
         <div className="strategy-review-card-main"><div><strong>{selectedStrategy?.name ?? currentSelection.strategyId}</strong><span className="strategy-active"><Check size={15} aria-hidden="true" />Selected for review · orders disabled</span></div><button type="button" className="pill-button pill-button--secondary" disabled={busy} onClick={() => void closeSelection()}>Close strategy</button></div>
         <p><strong>Account:</strong> {account.name ? `${account.name} · ` : ''}{account.broker} · {account.server} · Login {account.login} · DEMO</p>
         <p><strong>Selected:</strong> {new Date(currentSelection.selectedAt).toLocaleString()}</p>
         <p className="strategy-review-scope">Closing removes this website selection. It does not close an MT5 position.</p>
-      </> : <p>No strategy selected for this DEMO account. Choose one from the library to review it here.</p>}
+      </> : <p>No research strategy selected. Choose one from the library to review it here. This does not change the EURUSD DEMO bot.</p>}
       {error && !pendingStrategyId && <p className="broker-error" role="alert">{error}</p>}
     </section>}
 

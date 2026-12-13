@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .broker_snapshot import _payload, normalize_mt5_snapshot
 from .cloud_client import CloudClient, CloudClientError
-from .demo_execution import DemoCommand, DemoExecutor, ExecutionOutcome, ReconciliationEvidence
+from .demo_execution import DemoCommand, DemoExecutor, ExecutionOutcome, OrderNotSent, ReconciliationEvidence
 from .journal import Journal
 from .mcp_adapter import validate_local_endpoint
 from .risk import AccountRisk, Candidate, ContractSpec, RiskLimits, evaluate_candidate
@@ -74,6 +74,14 @@ def _binding(snapshot: dict) -> str:
     return "|".join((account["broker"], account["server"], account["login"]))
 
 
+def _available_funds(snapshot: dict, budget: D | None) -> D:
+    account = snapshot["account"]
+    available = min(_decimal(account.get("balance"), "MT5 balance", True),
+                    _decimal(account.get("equity"), "MT5 equity", True),
+                    _decimal(account.get("marginFree"), "MT5 free margin", True))
+    return min(available, budget) if budget is not None else available
+
+
 def _quote_utc(quote_time: str, time_info: dict) -> datetime:
     """Market Watch times are server-local; chart bars are UTC in this MT5 MCP build."""
     reported_utc = _utc(time_info.get("utc_time"))
@@ -108,6 +116,8 @@ def _bars(payload: dict, period_minutes: int, now: datetime) -> list[Candle]:
 
 class McpDemoBroker:
     limits = RiskLimits(entries_enabled=True, maximum_positions=1, maximum_entries_per_day=1)
+    budget: D | None = None
+    _checked_funds: D | None = None
 
     def __init__(self, endpoint: str, key: str):
         validate_local_endpoint(endpoint)
@@ -241,6 +251,7 @@ class McpDemoBroker:
     async def _context(self, signal: CandidateSignal, approved: bool, requested_volume: D) -> tuple[str, AccountRisk, ContractSpec, Candidate]:
         now = datetime.now(timezone.utc)
         snapshot = await self.snapshot()
+        funds = _available_funds(snapshot, self.budget)
         entries_today = await self.check_daily_entries(snapshot)
         market = await self._call("get_marketwatch_symbols", {"symbol": SYMBOL})
         symbols = market.get("symbols")
@@ -303,10 +314,10 @@ class McpDemoBroker:
                                 _decimal(item.get("volume_max"), "maximum volume", True),
                                 _decimal(item.get("volume_step"), "volume step", True),
                                 stop_level, freeze_level, per_lot_margin)
-        equity = _decimal(snapshot["account"]["equity"], "equity", True)
-        account = AccountRisk("DEMO", currency, equity, equity, equity, D(0), D(0), 0, entries_today, quote_age)
+        # Apply the same capital ceiling to percentage sizing and required margin.
+        account = AccountRisk("DEMO", currency, funds, funds, funds, D(0), D(0), 0, entries_today, quote_age)
         candidate = Candidate(SYMBOL, signal.direction, entry, stop, requested_volume, ask - bid,
-                              D("0.00005"), _decimal(snapshot["account"]["marginFree"], "free margin"),
+                              D("0.00005"), funds,
                               approved, True, True, True, True)
         return _binding(snapshot), account, contract, candidate
 
@@ -320,14 +331,24 @@ class McpDemoBroker:
     async def preflight(self, command: DemoCommand):
         if not hasattr(self, "signal") or not hasattr(self, "approved_decision_id") or command.decision_id != self.approved_decision_id:
             raise DemoBotBlocked("Approved AI decision is missing")
-        return await self._context(self.signal, True, command.requested_volume)
+        context = await self._context(self.signal, True, command.requested_volume)
+        self._checked_funds = context[3].available_margin
+        return context
 
     async def check_market_order(self, payload: dict) -> bool:
-        await self.snapshot()
-        return await self._checked_order(payload) is not None
+        funds = _available_funds(await self.snapshot(), self.budget)
+        if self._checked_funds is not None and funds < self._checked_funds:
+            return False
+        checked = await self._checked_order(payload)
+        return checked is not None and _decimal(checked["margin"], "checked margin", True) <= funds
 
     async def send_market_order(self, payload: dict) -> dict:
-        await self.snapshot()
+        try:
+            funds = _available_funds(await self.snapshot(), self.budget)
+        except Exception as error:
+            raise OrderNotSent("Final MT5 account and funds check failed") from error
+        if self._checked_funds is None or funds < self._checked_funds:
+            raise OrderNotSent("Available DEMO funds decreased after preflight")
         return await self._call("trade_send_market_order", payload)
 
     async def reconcile(self, command: DemoCommand) -> ReconciliationEvidence | None:
@@ -390,6 +411,11 @@ async def run_demo_cycle(cloud: CloudClient, token: str, endpoint: str, key: str
         limit = active_strategy.get("dailyEntryLimit", 1)
         if type(limit) is not int or not 1 <= limit <= 5:
             raise DemoBotBlocked("Website returned an invalid daily DEMO entry limit")
+        cents = active_strategy.get("budgetCents")
+        if cents is not None and (type(cents) is not int or not 1 <= cents <= 100_000_000_000_000):
+            raise DemoBotBlocked("Website returned an invalid DEMO budget")
+        broker.budget = D(cents) / 100 if cents is not None else None
+        _available_funds(snapshot, broker.budget)
         broker.limits = RiskLimits(entries_enabled=True, maximum_positions=1, maximum_entries_per_day=limit)
         filled = journal.connection.execute("SELECT COUNT(*) FROM commands WHERE account_binding=? AND status IN ('filled','partially_filled') AND updated_at>=date('now')", (binding,)).fetchone()[0]
         if filled >= limit:
@@ -429,6 +455,8 @@ async def run_demo_cycle(cloud: CloudClient, token: str, endpoint: str, key: str
             return ExecutionOutcome("hold", "Active DEMO strategy changed during this cycle")
         if latest_strategy.get("dailyEntryLimit", 1) != limit:
             return ExecutionOutcome("hold", "Daily DEMO entry limit changed during this cycle")
+        if latest_strategy.get("budgetCents") != cents:
+            return ExecutionOutcome("hold", "DEMO budget changed during this cycle")
         command = DemoCommand(command_id, command_id, binding,
                               min(_utc(opinion["expiresAt"]), datetime.now(timezone.utc) + timedelta(seconds=45)),
                               opinion["decisionId"], SYMBOL, signal.direction, volume, D(str(signal.stop)), D(str(signal.target)))

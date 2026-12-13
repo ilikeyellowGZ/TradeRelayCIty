@@ -58,7 +58,7 @@ class CloudClient:
     def active_demo_strategy(self, token: str, account_id: str) -> dict | None:
         if not token or len(token) != 43 or not account_id or len(account_id) > 100:
             raise CloudClientError("Paired DEMO account credential is missing")
-        request = Request(self.website_url + "/api/connector/demo/strategy?accountId=" + quote(account_id, safe=""),
+        request = Request(self.website_url + "/api/connector/demo/strategy?accountId=" + quote(account_id, safe="") + "&budget=1",
                           headers={"authorization": f"Bearer {token}", "accept": "application/json", "user-agent": "TradeRelayCity-Connector/0.1"}, method="GET")
         try:
             with self._opener.open(request, timeout=self.timeout) as response:

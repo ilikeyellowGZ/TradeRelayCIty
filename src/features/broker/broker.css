@@ -50,6 +50,18 @@
 .broker-account-top p { margin: 0; color: var(--text-muted); font: 500 13px/1.5 "JetBrains Mono", monospace; overflow-wrap: anywhere; }
 .broker-freshness { padding: 8px 12px; border: 1px solid var(--positive); border-radius: 999px; color: var(--positive); font-size: 12px; font-weight: 650; white-space: nowrap; }
 .broker-freshness--stale { border-color: var(--warning); color: var(--warning); }
+.trading-funds { display: grid; gap: 10px; }
+.trading-funds small { color: var(--text-muted); line-height: 1.5; }
+.strategy-page .broker-state-note p { margin: 6px 0 0; }
+.strategy-page .broker-state-note a { color: inherit; text-decoration: underline; }
+.strategy-fields .strategy-account { align-content: start; min-width: 0; }
+#demo-setups { scroll-margin-top: 96px; }
+@media (max-width: 600px) {
+  .trading-funds .broker-metrics > div { padding: 14px; }
+  .trading-funds .broker-metrics > div:first-child { grid-column: 1 / -1; }
+  .trading-funds .broker-metrics > div:first-child strong { font-size: 26px; }
+  .trading-funds .broker-metrics > div:not(:first-child) strong { font-size: 17px; }
+}
 .broker-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .broker-metrics > div { display: grid; gap: 8px; min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface-raised); }
 .broker-metrics span { color: var(--text-muted); font-size: 12px; }

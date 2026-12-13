@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 it('shows a paired LIVE account as read only without DEMO strategy controls', async () => {
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({ accounts: [{
     id: 'live-1', broker: 'Broker', server: 'Live', login: '12345', environment: 'LIVE',
-    observedAt: '2026-11-19T10:00:00.000Z', stale: true,
+    observedAt: '2026-11-19T10:00:00.000Z', stale: true, currency: 'EUR', balance: 125,
   }] }) })
 
   render(<DemoStrategiesPage />)
@@ -18,10 +18,41 @@ it('shows a paired LIVE account as read only without DEMO strategy controls', as
   expect(await screen.findByRole('heading', { name: 'Live accounts are read only' })).toBeTruthy()
   expect(screen.getByText(/LIVE · Login 12345/)).toBeTruthy()
   expect(screen.getByText(/Automatic live orders are unavailable/)).toBeTruthy()
+  expect(screen.getByText('125.00 EUR')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Save strategy draft' })).toBeNull()
   expect(screen.queryByLabelText('Maximum DEMO entries per UTC day')).toBeNull()
   expect(fetchMock).toHaveBeenCalledWith('/api/broker/accounts', { cache: 'no-store' })
   expect(screen.getByRole('combobox', { name: 'Trading account' })).toBeTruthy()
+})
+
+it('shows synced DEMO funds, validates a smaller budget and isolates it by account', async () => {
+  const accounts = [1, 2].map(id => ({
+    id: `demo-${id}`, environment: 'DEMO', broker: 'Test', server: 'Practice', login: String(id),
+    currency: 'USD', balance: id === 1 ? 5000 : 0, equity: 4900, marginFree: 4500,
+    observedAt: new Date().toISOString(), stale: false, demoDailyEntryLimit: 2, demoBudgetCents: null,
+  }))
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => ({
+    ok: true, json: async () => url === '/api/broker/accounts' ? { accounts } : init?.method === 'PUT'
+      ? JSON.parse(String(init.body)) : url.endsWith('/research-selection') ? { selection: null } : { strategies: [] },
+  }))
+  render(<DemoStrategiesPage />)
+  expect(await screen.findByText('5,000.00 USD')).toBeTruthy()
+  const input = () => screen.getByLabelText<HTMLInputElement>('DEMO amount to use (USD)')
+  fireEvent.change(input(), { target: { value: '4501' } })
+  expect(input().validity.rangeOverflow).toBe(true)
+  fireEvent.change(input(), { target: { value: '250.01' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save DEMO limits' }))
+  expect(await screen.findByText(/DEMO limits saved/i)).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledWith('/api/broker/accounts/demo-1/demo-entry-limit', expect.objectContaining({
+    body: JSON.stringify({ dailyEntryLimit: 2, budgetCents: 25001 }),
+  }))
+  const account = screen.getByRole('combobox', { name: 'Trading account' })
+  fireEvent.change(account, { target: { value: 'demo-2' } })
+  expect(input().disabled).toBe(true)
+  expect(input().value).toBe('')
+  expect(screen.getByText(/positive balance/i)).toBeTruthy()
+  fireEvent.change(account, { target: { value: 'demo-1' } })
+  expect(input().value).toBe('250.01')
 })
 
 it('explains and saves the daily entry limit for the selected DEMO account', async () => {
@@ -42,8 +73,8 @@ it('explains and saves the daily entry limit for the selected DEMO account', asy
   expect(getLimit().value).toBe('1')
   expect(screen.getByText(/manual entries count toward this limit/i)).toBeTruthy()
   fireEvent.change(getLimit(), { target: { value: '3' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save DEMO entry limit' }))
-  expect(await screen.findByText(/daily DEMO entry limit saved/i)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Save DEMO limits' }))
+  expect(await screen.findByText(/DEMO limits saved/i)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledWith('/api/broker/accounts/demo-1/demo-entry-limit', expect.objectContaining({
     method: 'PUT', body: JSON.stringify({ dailyEntryLimit: 3 }),
   }))

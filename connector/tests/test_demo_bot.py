@@ -31,12 +31,13 @@ class FakeMcpBroker(McpDemoBroker):
         self.check_result = {"ok": True, "result": {"retcode": 0, "margin": 0.52, "margin_free": 9999}}
         self.history = {"orders": [], "deals": []}
         self.permission = True
+        self.balance = 10000
         self.calls = []
 
     async def snapshot(self):
         if not self.permission:
             raise DemoBotBlocked("Connected writable DEMO account required")
-        return {"account": {"broker": "FxPro", "server": "FxPro-Demo", "login": "123", "environment": "DEMO", "currency": "USD", "equity": 10000, "marginFree": 10000}, "positions": []}
+        return {"account": {"broker": "FxPro", "server": "FxPro-Demo", "login": "123", "environment": "DEMO", "currency": "USD", "balance": self.balance, "equity": 10000, "marginFree": 10000}, "positions": []}
 
     async def _call(self, name, args):
         self.calls.append((name, args))
@@ -88,6 +89,25 @@ class DemoBotTests(unittest.TestCase):
         self.assertEqual(volume, D("1.00"))
         self.assertEqual([name for name, _ in self.broker.calls].count("trade_order_calc_profit"), 1)
         self.assertNotIn("trade_send_market_order", [name for name, _ in self.broker.calls])
+
+    def test_balance_and_optional_budget_reduce_size_even_with_positive_equity(self):
+        self.broker.balance = 5000
+        self.assertEqual(asyncio.run(self.broker.size(self.signal)), D("0.50"))
+        self.broker.budget = D("2000")
+        self.assertEqual(asyncio.run(self.broker.size(self.signal)), D("0.20"))
+        self.broker.calculated_margin = 20000
+        self.assertEqual(asyncio.run(self.broker.size(self.signal)), D("0.10"))
+        self.broker.check_result["result"]["margin"] = 2001
+        self.assertFalse(asyncio.run(self.broker.check_market_order({"volume": 0.10})))
+
+    def test_empty_balance_blocks_sizing_and_final_order_check(self):
+        for balance in [0, None, -1, float("nan")]:
+            self.broker.balance = balance
+            with self.assertRaisesRegex(DemoBotBlocked, "balance"):
+                asyncio.run(self.broker.size(self.signal))
+            with self.assertRaisesRegex(DemoBotBlocked, "balance"):
+                asyncio.run(self.broker.check_market_order({"volume": 0.01}))
+        self.assertEqual(self.broker.calls, [])
 
     def test_zero_profit_blocks_before_order(self):
         self.broker.loss = 0
@@ -198,7 +218,7 @@ class DemoBotTests(unittest.TestCase):
                 return None
 
             async def snapshot(self):
-                return {"observedAt": datetime.now(timezone.utc).isoformat(), "account": {"broker": "FxPro", "server": "FxPro-Demo", "login": "123", "environment": "DEMO"}, "positions": []}
+                return {"observedAt": datetime.now(timezone.utc).isoformat(), "account": {"broker": "FxPro", "server": "FxPro-Demo", "login": "123", "environment": "DEMO", "balance": 10000, "equity": 10000, "marginFree": 10000}, "positions": []}
 
             async def check_daily_entries(self, _snapshot):
                 if len(self.sent) >= self.limits.maximum_entries_per_day:
@@ -230,12 +250,13 @@ class DemoBotTests(unittest.TestCase):
 
         class Cloud:
             daily_entry_limit = 1
+            budget = 50000
 
             def upload_snapshot(self, _token, _snapshot):
                 return {"environment": "DEMO", "accountId": "account-1"}
 
             def active_demo_strategy(self, _token, _account_id):
-                return {"id": "strategy-1", "dailyEntryLimit": self.daily_entry_limit, "config": {"type": "sweep_fvg_v1", "symbol": "EURUSD", "sweepLookback": 8, "displacementAtr": 1.2, "minGapAtr": 0.1, "rewardRisk": 2}}
+                return {"id": "strategy-1", "dailyEntryLimit": self.daily_entry_limit, "budgetCents": self.budget, "config": {"type": "sweep_fvg_v1", "symbol": "EURUSD", "sweepLookback": 8, "displacementAtr": 1.2, "minGapAtr": 0.1, "rewardRisk": 2}}
 
             def request_demo_opinion(self, _token, _request):
                 return {"approved": True, "decision": "BUY", "symbol": "EURUSD", "expiresAt": (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(), "decisionId": "ai-1"}
@@ -249,6 +270,11 @@ class DemoBotTests(unittest.TestCase):
                     cloud = Cloud()
                     args = (cloud, "T" * 43, "http://127.0.0.1:22346/mcp", "key", journal)
                     self.assertEqual(asyncio.run(run_demo_cycle(*args, False)).status, "ready")
+                    self.assertEqual(broker.budget, D("500"))
+                    cloud.budget = 0
+                    with self.assertRaisesRegex(DemoBotBlocked, "budget"):
+                        asyncio.run(run_demo_cycle(*args, True))
+                    cloud.budget = None
                     self.assertEqual(broker.sent, [])
                     broker.tools = {}
                     with self.assertRaisesRegex(DemoBotBlocked, "demo order tool is unavailable"):

@@ -22,6 +22,51 @@ from datetime import datetime, timedelta, timezone
 
 class ConnectorBoundaryTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows connector UI only")
+    def test_demo_controls_fit_short_screens_with_scrolling(self):
+        app = ConnectorApp()
+        try:
+            app.withdraw()
+            app.update_idletasks()
+            self.assertLessEqual(app.minsize()[1], 600)
+            self.assertTrue(app.viewport.cget("scrollregion"))
+        finally:
+            app.destroy()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows connector UI only")
+    def test_close_during_watch_can_keep_checking_or_stop(self):
+        app = ConnectorApp()
+        try:
+            app._set_connected_environment("DEMO", "Broker|Demo|123")
+            app.demo_arm.set(True)
+            app.demo_watch.set(True)
+            app.sync_enabled = False
+            with patch("tkinter.messagebox.askyesnocancel", side_effect=[True, False]), patch.object(app, "iconify") as minimize, patch.object(app, "destroy") as exit_app, patch.object(app, "run_demo_bot") as cycle:
+                app._on_close()
+                minimize.assert_called_once()
+                exit_app.assert_not_called()
+                app._scheduled_sync()
+                cycle.assert_called_once()
+                app._on_close()
+                exit_app.assert_called_once()
+                self.assertFalse(app.demo_arm.get())
+                self.assertFalse(app.demo_watch.get())
+        finally:
+            app.destroy()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows connector UI only")
+    def test_sync_does_not_erase_last_bot_result(self):
+        app = ConnectorApp()
+        try:
+            app._set_connected_environment("DEMO", "Broker|Demo|123")
+            app.demo_results.put((True, "HOLD: no signal"))
+            app._drain_sync_results()
+            app.sync_results.put((True, "2026-12-03T11:00:15Z", "DEMO", "Broker|Demo|123", "Jane"))
+            app._drain_sync_results()
+            self.assertIn("HOLD: no signal", app.last_demo_result.get())
+        finally:
+            app.destroy()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows connector UI only")
     def test_demo_controls_require_verified_demo_mode(self):
         app = ConnectorApp()
         try:
@@ -125,7 +170,10 @@ class ConnectorBoundaryTests(unittest.TestCase):
                 self.end_headers()
 
             def do_POST(self):
+                # Closing with unread request data can reset the socket on Windows before the 401 arrives.
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 self.send_response(401)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
 
             def log_message(self, *args):

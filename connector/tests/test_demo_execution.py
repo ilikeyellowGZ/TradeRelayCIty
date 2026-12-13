@@ -101,6 +101,13 @@ class DemoExecutionTests(unittest.TestCase):
         self.assertEqual(self.run_submit().status, "unknown")
         self.assertEqual(len(self.broker.send_calls), 1)
 
+    def test_pre_send_balance_failure_does_not_leave_an_unknown_order(self):
+        from traderelaycity_connector.demo_execution import OrderNotSent
+        self.broker.send_error = OrderNotSent("DEMO funds dropped")
+        outcome = self.run_submit()
+        self.assertEqual(outcome.status, "risk_blocked")
+        self.assertFalse(self.journal.unresolved())
+
     def test_reconciliation_requires_exact_binding_and_one_order(self):
         self.broker.evidence = ReconciliationEvidence("other|server|login", 1, D("0.09"), False, True)
         self.assertEqual(self.run_submit().status, "unknown")

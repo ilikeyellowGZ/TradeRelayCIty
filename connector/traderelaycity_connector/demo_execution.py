@@ -12,6 +12,10 @@ from .journal import Journal
 from .risk import AccountRisk, Candidate, ContractSpec, RiskLimits, evaluate_candidate
 
 
+class OrderNotSent(RuntimeError):
+    """The broker adapter stopped before attempting the order call."""
+
+
 @dataclass(frozen=True)
 class DemoCommand:
     command_id: str
@@ -121,6 +125,8 @@ class DemoExecutor:
         self.journal.set_status(command.command_id, "submitting")
         try:
             await broker.send_market_order(payload)
+        except OrderNotSent as error:
+            return self._block(command, str(error))
         except Exception:
             self.journal.set_status(command.command_id, "unknown")
             return ExecutionOutcome("unknown", "Submission outcome requires broker reconciliation")
